@@ -61,10 +61,8 @@ T["на строке курсора исходный символ и нет сд
   local before = boot()
   for i, r in ipairs(ROWS) do
     child.api.nvim_win_set_cursor(0, { r.lnum, 0 })
-    eq(
-      { line = r.lnum, screen = raw_rows({ { i, before[i] } })[i] },
-      { line = r.lnum, screen = before[i] }
-    )
+    -- сначала то, что добавляет #5 (2 клетки на прочих строках), затем снятие на строке курсора (#4):
+    -- на ядре без #5 кейс падает по «клеток 1», а не по отсутствию #4
     local others = vim.tbl_filter(function(o)
       return o.lnum ~= r.lnum
     end, ROWS)
@@ -73,12 +71,22 @@ T["на строке курсора исходный символ и нет сд
       local what = ("курсор на %d, строка %d"):format(r.lnum, o.lnum)
       eq(S.report(what, res[k], o.icon, 2), S.expected(what, o.icon, 2))
     end
+    eq(
+      { line = r.lnum, screen = raw_rows({ { i, before[i] } })[i] },
+      { line = r.lnum, screen = before[i] }
+    )
   end
 end
 
 T["в режиме вставки исходные символы и нет сдвига, после Esc — снова ровно 2 клетки"] = function()
   local before = boot()
   child.api.nvim_win_set_cursor(0, { 7, 0 })
+  -- предпосылка #5 до вставки: 2 клетки (на ядре без #5 кейс падает здесь, а не на снятии #4)
+  local pre = child.lua("return icon_space.settle(...)", { ROWS, 2 })
+  for i, r in ipairs(ROWS) do
+    local what = "до вставки, строка " .. r.lnum
+    eq(S.report(what, pre[i], r.icon, 2), S.expected(what, r.icon, 2))
+  end
   child.type_keys("A")
   eq(child.api.nvim_get_mode().mode, "i")
   local all = {}
