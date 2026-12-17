@@ -14,8 +14,10 @@ M.cases_fixture = root .. "/tests/fixtures/cases_callouts.json"
 M.spec_fixture = root .. "/tests/fixtures/spec_callouts.json"
 M.fuzz_fixture = root .. "/tests/fixtures/fuzz_callouts.json"
 M.load_fixture = root .. "/tests/fixtures/load_callouts.json"
--- Зёрна быстрого среза Э2 (bin/check); полный экзамен берёт 1..100000.
-M.FAST_SEEDS = 1000
+-- Зёрна фикстуры Э2: 1..FIXTURE_SEEDS (ответы эталона, защищены суммой). Быстрый срез (bin/check)
+-- берёт из них 1..FAST_SEEDS (Э-10, вердикт 7816291308: bin/check ≤ 60 с); полный экзамен — 1..100000.
+M.FIXTURE_SEEDS = 1000
+M.FAST_SEEDS = 300
 
 local function read(path)
   local f = assert(io.open(path, "r"), "нет файла " .. path)
@@ -115,7 +117,7 @@ function M.write_fixtures()
   end
   save(M.cases_fixture, M.case_docs())
   save(M.spec_fixture, M.spec_docs())
-  save(M.fuzz_fixture, M.fuzz_docs(M.FAST_SEEDS), { seeds = M.FAST_SEEDS })
+  save(M.fuzz_fixture, M.fuzz_docs(M.FIXTURE_SEEDS), { seeds = M.FIXTURE_SEEDS })
   local f = assert(io.open(M.load_fixture, "w"))
   f:write(vim.json.encode(M.load_answers()))
   f:write("\n")

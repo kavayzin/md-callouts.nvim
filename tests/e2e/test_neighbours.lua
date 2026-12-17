@@ -5,6 +5,13 @@
 -- matchadd окна и syntax буфера (находка Н10). Контроль доказывает, что сосед действительно рисует.
 -- Настоящие render-markdown.nvim, markview.nvim и obsidian.nvim (закреплены в bin/deps) — во всех
 -- порядках загрузки; буфер — файл во временном каталоге (он же хранилище obsidian).
+-- Каждый шаг загрузки (буфер, сосед, наш) кончается, когда мир успокоился: разбор tree-sitter
+-- доведён до конца со вставками, кадр нарисован, чужое перестало меняться. Иначе сосед снимает
+-- мир на полпути: markview берёт fg группы MarkviewInlineCode из @markup.raw, а её Neovim заводит
+-- только первым кадром, который рисует вставку markdown_inline после асинхронного разбора — успел
+-- кадр до setup соседа или нет, решала гонка (Э-9, вердикт 7816291308).
+-- Быстрый срез (bin/check): у каждого соседа один порядок, порядки по кругу (каждый порядок и
+-- каждый сосед есть); полный (bin/exam): все порядки у всех.
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
 local exam = require("exam.child")
@@ -43,6 +50,7 @@ local HELPERS = [[
       end
     end
     table.sort(marks)
+    -- группы — списком строк «имя определение»: расхождение называет группу (Э-9)
     local hl = {}
     for name, def in pairs(vim.api.nvim_get_hl(0, {})) do
       if not name:find("^MdCallout") then
@@ -61,7 +69,7 @@ local HELPERS = [[
     table.sort(opts)
     return {
       marks = marks,
-      hl = vim.fn.sha256(table.concat(hl, "\n")),
+      hl = hl,
       opts = opts,
       matches = vim.fn.getmatches(),
       syntax = vim.fn.sha256(vim.fn.execute("syntax list")),
@@ -71,7 +79,20 @@ local HELPERS = [[
     local id = vim.api.nvim_get_namespaces().md_callouts
     return id and #vim.api.nvim_buf_get_extmarks(0, id, 0, -1, {}) or 0
   end
+  -- разбор tree-sitter всех загруженных буферов — до конца, со вставками (без этого кадр рисует
+  -- буфер без вставок, и группы их захватов заводятся позже — Э-9)
+  local function parse_all()
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(b) then
+        local parser = vim.treesitter.get_parser(b, nil, { error = false })
+        if parser then
+          parser:parse(true)
+        end
+      end
+    end
+  end
   local function settle()
+    parse_all()
     local last, stable = nil, 0
     for _ = 1, 100 do
       vim.cmd("redraw!")
@@ -83,7 +104,7 @@ local HELPERS = [[
     end
     error("чужие метки не успокоились за 3 с (задержка соседа, не наша)")
   end
-  _G.nb = { others = others, ours = ours, settle = settle }
+  _G.nb = { others = others, ours = ours, settle = settle, parse_all = parse_all }
 ]]
 
 -- Задержка перерисовки соседа — 0 (решение владельца 7811327349, п. 4): проверяем сосуществование,
@@ -130,15 +151,23 @@ end
 
 local function edit()
   -- обычный пункт становится выноской заменой строки; внутрь строки с чужими метками вставлен символ;
-  -- выше вставлены две строки (сдвиг чужих меток)
-  child.api.nvim_buf_set_lines(0, 3, 4, false, { "- % теперь выноска" })
-  child.api.nvim_buf_set_text(0, 6, 2, 6, 2, { "! " })
-  child.api.nvim_buf_set_lines(0, 2, 2, false, { "- ? новая выноска", "текст" })
+  -- выше вставлены две строки (сдвиг чужих меток). Правка и разбор tree-sitter до конца — одним
+  -- запросом: кадр между ними рисовал бы строку по старому дереву, а метка conceal_lines подсветчика
+  -- tree-sitter постоянная и остаётся на чужой строке (Э-9, опыт: obsidian, 2 из 20 под нагрузкой —
+  -- то в контроле, то с нами)
+  child.lua(
+    [[vim.api.nvim_buf_set_lines(0, 3, 4, false, { "- % теперь выноска" }); nb.parse_all()]]
+  )
+  child.lua([[vim.api.nvim_buf_set_text(0, 6, 2, 6, 2, { "! " }); nb.parse_all()]])
+  child.lua(
+    [[vim.api.nvim_buf_set_lines(0, 2, 2, false, { "- ? новая выноска", "текст" }); nb.parse_all()]]
+  )
 end
 
 -- Прогон: order — шаги загрузки; ответ — снимки чужого и число наших меток по шагам.
 local function run(ours, order, prepare)
   child.boot(24, 80)
+  child.lua(HELPERS)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   child.lua("_G.__nb_dir = ...", { dir })
@@ -155,8 +184,9 @@ local function run(ours, order, prepare)
     else
       load_neighbour(step, dir)
     end
+    -- шаг кончен, когда мир успокоился: следующий шаг видит один и тот же мир в контроле и с нами
+    child.lua("nb.settle()")
   end
-  child.lua(HELPERS)
   local snaps, counts = {}, {}
   local function snap(name)
     child.lua("nb.settle()")
@@ -200,20 +230,60 @@ local function scenario(order, key, prepare)
   end
   local got, counts = run(true, order, prepare)
   for i, s in ipairs(control) do
-    eq({ step = s.step, others = got[i].others }, { step = s.step, others = s.others })
+    local want, have = {}, {}
+    for _, line in ipairs(s.others.hl) do
+      want[line] = true
+    end
+    for _, line in ipairs(got[i].others.hl) do
+      have[line] = true
+    end
+    local diff = {}
+    for line in pairs(want) do
+      diff[#diff + 1] = not have[line] and ("только в контроле: " .. line) or nil
+    end
+    for line in pairs(have) do
+      diff[#diff + 1] = not want[line] and ("только с нами: " .. line) or nil
+    end
+    table.sort(diff)
+    eq({ step = s.step, hl = diff }, { step = s.step, hl = {} })
+    eq(
+      { step = s.step, others = vim.tbl_extend("force", got[i].others, { hl = #got[i].others.hl }) },
+      { step = s.step, others = vim.tbl_extend("force", s.others, { hl = #s.others.hl }) }
+    )
   end
   eq({ counts[1] > 0, counts[2] > 0, counts[3], counts[4] > 0 }, { true, true, 0, true })
 end
 
+local ORDERS = {
+  {
+    "сначала сосед, потом наш",
+    function(nb)
+      return { nb, "ours", "buffer" }
+    end,
+  },
+  {
+    "сначала наш, потом сосед",
+    function(nb)
+      return { "ours", nb, "buffer" }
+    end,
+  },
+  {
+    "буфер открыт до обоих, наш грузится последним",
+    function(nb)
+      return { "buffer", nb, "ours" }
+    end,
+  },
+}
+-- Быстрый срез: номер порядка ORDERS у соседа.
+local FAST_ORDER = { ["render-markdown"] = 1, obsidian = 2, markview = 3 }
+
 for _, nb in ipairs({ "render-markdown", "markview", "obsidian" }) do
-  T[nb .. ": сначала сосед, потом наш"] = function()
-    scenario({ nb, "ours", "buffer" }, nb)
-  end
-  T[nb .. ": сначала наш, потом сосед"] = function()
-    scenario({ "ours", nb, "buffer" }, nb)
-  end
-  T[nb .. ": буфер открыт до обоих, наш грузится последним"] = function()
-    scenario({ "buffer", nb, "ours" }, nb)
+  for i, o in ipairs(ORDERS) do
+    if exam.full or FAST_ORDER[nb] == i then
+      T[nb .. ": " .. o[1]] = function()
+        scenario(o[2](nb), nb)
+      end
+    end
   end
 end
 

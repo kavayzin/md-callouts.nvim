@@ -25,8 +25,9 @@ T["фикстура Э1 описывает этот корпус специфи�
 end
 
 T["фикстура Э2 описывает этот генератор"] = function()
-  local f = described(corpus.fuzz_fixture, corpus.fuzz_docs(corpus.FAST_SEEDS))
-  eq(f.seeds, corpus.FAST_SEEDS)
+  local f = described(corpus.fuzz_fixture, corpus.fuzz_docs(corpus.FIXTURE_SEEDS))
+  eq(f.seeds, corpus.FIXTURE_SEEDS)
+  eq(corpus.FAST_SEEDS <= f.seeds, true)
 end
 
 T["фикстура нагрузки описывает эти документы нагрузки"] = function()
