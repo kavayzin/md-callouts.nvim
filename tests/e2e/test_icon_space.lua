@@ -1,8 +1,12 @@
--- Пробел после иконки (#5). Закон экрана: между иконкой и текстом выноски ровно одна клетка, а с
--- включённой настройкой — ровно две, и текст сдвинут вправо ровно на одну клетку. Буфер не меняется.
--- Закон держится для символов длиной 1–3 и с экранированием, иконок шириной 1 и 2, рядом с
--- render-markdown и markview, в узком окне с переносом, при движениях курсора и после цепочек правок.
--- Замер — по ячейкам окна (tests/e2e/icon_space.lua): способ рисования тестам не виден.
+-- Пробел после иконки (#5). С настройкой icon_space между иконкой и текстом выноски на одну клетку
+-- больше, чем пробелов в буфере после записи символа, и текст сдвинут вправо ровно на одну клетку
+-- против экрана того же окна до setup. Буфер не меняется. У выноски без текста клетки нет.
+-- Что без настройки ровно одна клетка, держит ядро (#2: test_screen, test_stand) — здесь не
+-- проверяется. Закон держится для символов длиной 1–3 и с экранированием, иконок шириной 1 и 2, при
+-- conceallevel 0–3, рядом с render-markdown и markview, в узком окне с переносом, при движениях
+-- курсора и после цепочек правок. Замер — по ячейкам окна (tests/e2e/icon_space.lua): иконку ядро
+-- рисует по окну (К3), из меток её не прочесть.
+-- Быстрый срез (bin/check) — по одному кейсу на правило; полный объём — bin/exam (MD_CALLOUTS_EXAM).
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
 local S = require("e2e.icon_space")
@@ -12,13 +16,42 @@ local child = S.child()
 
 local T = MiniTest.new_set({ hooks = { post_once = child.stop } })
 
--- Символы критерия 1: длина 1, 2, 2 и экранированный `\+` (символ `+`).
-local WORDS = { "!", "!!", "->", "\\+" }
+-- Настройка — только булево: иное значение — отказ при setup (решение владельца 7811327940, п. 1;
+-- текст отказа — как у ядра, решение 7816674996, п. 4), без следа в буфере.
+local BAD = full and { "yes", 1, 0, {}, "true" } or { "yes" }
+T["icon_space — только true или false: иное значение — отказ при setup с понятным текстом"] = function()
+  child.boot(10, 40)
+  child.edit({ "- ! a" })
+  for _, v in ipairs(BAD) do
+    local res = child.lua(
+      [[
+      local key, v = ...
+      local ok, err = pcall(require("md_callouts").setup,
+        { kinds = { ["!"] = { name = "Bang", icon = "B" } }, [key] = v })
+      local id = vim.api.nvim_get_namespaces().md_callouts
+      return { ok = ok, err = tostring(err),
+        marks = id and #vim.api.nvim_buf_get_extmarks(0, id, 0, -1, {}) or 0 }
+    ]],
+      { S.OPTION, v }
+    )
+    local text = res.err:find("md_callouts", 1, true)
+      and res.err:find(S.OPTION, 1, true)
+      and res.err:find(vim.inspect(v), 1, true)
+    eq(
+      { value = v, refused = not res.ok, text = text ~= nil, marks = res.marks },
+      { value = v, refused = true, text = true, marks = 0 }
+    )
+  end
+end
+
+-- Символы критерия 1: длина 1, 2, 3 и экранированный `\+` (символ `+`).
+local WORDS = { "!", "!!", "->", "<->", "\\+" }
 local function kinds(icon_of)
   return {
     ["!"] = { name = "Bang", icon = icon_of("!") },
     ["!!"] = { name = "Twice", icon = icon_of("!!") },
     ["->"] = { name = "Arrow", icon = icon_of("->") },
+    ["<->"] = { name = "Both", icon = icon_of("<->") },
     ["+"] = { name = "Plus", icon = icon_of("+") },
   }
 end
@@ -26,12 +59,14 @@ local function symbol(word)
   return (word:gsub("\\(%p)", "%1"))
 end
 
+-- Выноски с текстом; два пробела после символа — клеток 3 (решение 7811327940, п. 2).
 local DOC = {
   "# Список",
   "",
   "- ! alpha один",
   "- !! beta два",
   "- -> gamma три",
+  "- <-> трёх знаков",
   "- \\+ delta четыре",
   "  - !! nested",
   "",
@@ -41,17 +76,19 @@ local DOC = {
   "",
   "2) \\+ paren",
   "",
+  "- !  два пробела",
+  "",
   "- обычный пункт",
 }
--- Строки выносок DOC: { lnum, t, word }.
+-- Строки выносок DOC: { lnum, t, word, gap }.
 local function callouts(lines)
   local out = {}
   for i, l in ipairs(lines) do
     for _, w in ipairs(WORDS) do
-      local pat = "^[ >]*[-*+%d][.)]? " .. vim.pesc(w) .. " "
-      local s, e = l:find(pat)
+      local s, e = l:find("^[ >]*[-*+%d][.)]? " .. vim.pesc(w) .. "( +)")
       if s then
-        out[#out + 1] = { lnum = i, t = e, word = w }
+        local spaces = #l:match("^[ >]*[-*+%d][.)]? " .. vim.pesc(w) .. "( +)")
+        out[#out + 1] = { lnum = i, t = e, word = w, gap = S.gap(spaces) }
       end
     end
   end
@@ -59,14 +96,14 @@ local function callouts(lines)
 end
 local ROWS = callouts(DOC)
 
--- Сосед: настоящий плагин из .deps (bin/deps), до нашего setup.
+-- Сосед: настоящий плагин из .deps (bin/deps), до нашего setup; debounce = 0 (решение 7811327349, п. 4).
 local function load_neighbour(name)
   child.lua(
     [[
     local root, name = vim.fn.getcwd(), ...
     vim.opt.rtp:prepend(root .. "/.deps/" .. name .. ".nvim")
     vim.cmd("runtime! plugin/" .. name .. ".lua")
-    require(name).setup({})
+    require(name).setup({ debounce = 0 })
   ]],
     { name }
   )
@@ -78,64 +115,45 @@ local function neighbour_marks()
     local ours, n = vim.api.nvim_get_namespaces().md_callouts, 0
     for _, id in pairs(vim.api.nvim_get_namespaces()) do
       if id ~= ours then
-        n = n + #vim.api.nvim_buf_get_extmarks(0, id, { 2, 0 }, { 6, -1 }, {})
+        n = n + #vim.api.nvim_buf_get_extmarks(0, id, { 2, 0 }, { 8, -1 }, {})
       end
     end
     return n
   ]])
 end
 
--- Один прогон: setup с настройкой on, документ :edit, замер всех выносок после сходимости.
-local function run(icon_of, on, neighbour, conceal)
+-- Документ :edit (соседям нужен BufWinEnter), экран до setup — контроль, setup с настройкой, замер.
+local function check(icon_of, neighbour, conceal)
   child.boot(24, 60)
   child.o.signcolumn = "no"
   if neighbour then
     load_neighbour(neighbour)
   end
-  child.setup_space(kinds(icon_of), on)
   child.edit(DOC)
   if conceal then
     child.wo.conceallevel = conceal
   end
   child.api.nvim_win_set_cursor(0, { #DOC, 0 })
+  if neighbour then
+    child.lua("vim.wait(200, function() return false end, 20)")
+    eq(
+      { neighbour = neighbour, draws = neighbour_marks() > 0 },
+      { neighbour = neighbour, draws = true }
+    )
+  end
+  local control = child.control(ROWS)
+  child.setup_space(kinds(icon_of), true)
   local rows = {}
   for i, r in ipairs(ROWS) do
-    rows[i] = { lnum = r.lnum, t = r.t, icon = icon_of(symbol(r.word)) }
+    rows[i] = { lnum = r.lnum, t = r.t, icon = icon_of(symbol(r.word)), gap = r.gap }
   end
-  local res = child.lua("return icon_space.settle(...)", { rows, S.gap(on) })
-  return res, child.api.nvim_buf_get_lines(0, 0, -1, false)
-end
-
-local function check(icon_of, neighbour, conceal)
-  local off, buf_off = run(icon_of, false, neighbour, conceal)
-  if neighbour then
-    eq(
-      { neighbour = neighbour, draws = neighbour_marks() > 0 },
-      { neighbour = neighbour, draws = true }
-    )
-  end
-  local on, buf_on = run(icon_of, true, neighbour, conceal)
-  if neighbour then
-    eq(
-      { neighbour = neighbour, draws = neighbour_marks() > 0 },
-      { neighbour = neighbour, draws = true }
-    )
-  end
-  eq(buf_off, DOC)
-  eq(buf_on, DOC)
-  for i, r in ipairs(ROWS) do
-    local icon = icon_of(symbol(r.word))
+  local res = child.lua("return icon_space.settle(...)", { rows })
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), DOC)
+  for i, r in ipairs(rows) do
     local what = ("строка %d %q"):format(r.lnum, DOC[r.lnum])
+    eq(S.report(what, res[i], r.icon, r.gap), S.expected(what, r.icon, r.gap))
     eq(
-      S.report(what .. ", выключено", off[i], icon, 1),
-      S.expected(what .. ", выключено", icon, 1)
-    )
-    eq(
-      S.report(what .. ", включено", on[i], icon, 2),
-      S.expected(what .. ", включено", icon, 2)
-    )
-    eq(
-      { what = what, shift = on[i].row == off[i].row and on[i].col - off[i].col },
+      { what = what, shift = res[i].row == control[i].row and res[i].col - control[i].col },
       { what = what, shift = 1 }
     )
   end
@@ -162,7 +180,8 @@ local ICONS = {
   },
 }
 -- Окружение строки: сосед или conceallevel окна. Встроенный ftplugin markdown Neovim включает
--- tree-sitter, и его запрос прячет косую экранирования при conceallevel 2 и 3: `\+` на экране — `+`.
+-- tree-sitter, и его запрос прячет косую экранирования при conceallevel 2 и 3: `\+` на экране — `+`
+-- (решение владельца 7811327940, п. 4: и там клеток на одну больше).
 local AROUND = {
   { name = "" },
   { name = " — conceallevel 1", conceal = 1 },
@@ -172,15 +191,51 @@ local AROUND = {
   { name = " — рядом с markview", neighbour = "markview" },
 }
 
-for _, a in ipairs(AROUND) do
-  for _, ic in ipairs(ICONS) do
-    T[("между иконкой %s и текстом ровно 1 клетка, с настройкой ровно 2%s"):format(
-      ic[1],
-      a.name
-    )] = function()
-      check(ic[2], a.neighbour or false, a.conceal)
+-- Быстрый срез: один кейс — иконки шириной 1 и 2 вперемешку, без соседей; полный — все 18.
+for ai, a in ipairs(AROUND) do
+  for ii, ic in ipairs(ICONS) do
+    if full or (ai == 1 and ii == 3) then
+      T[("с настройкой после иконки %s на клетку больше, чем пробелов в буфере, текст сдвинут на одну%s"):format(
+        ic[1],
+        a.name
+      )] = function()
+        check(ic[2], a.neighbour or false, a.conceal)
+      end
     end
   end
+end
+
+-- Выноска без текста (`- !` в конце строки): клетки после иконки нет (решение 7811327940, п. 5).
+-- Видно по концу строки в режиме list: `$` стоит там же, где до setup.
+T["выноска без текста — виртуальной клетки после иконки нет"] = function()
+  child.boot(10, 40)
+  child.edit({ "- !", "- !! x", "конец" })
+  child.wo.list, child.wo.listchars = true, "eol:$"
+  child.api.nvim_win_set_cursor(0, { 3, 0 })
+  -- клетка `$` конца строки 1 на экране
+  local function eol()
+    return child.lua([[
+      vim.cmd("redraw!")
+      local row = vim.fn.screenpos(0, 1, 1).row
+      for c = 1, vim.o.columns do
+        if vim.fn.screenstring(row, c) == "$" then
+          return c
+        end
+      end
+    ]])
+  end
+  local before = eol()
+  child.setup_space(
+    { ["!"] = { name = "Bang", icon = "✓" }, ["!!"] = { name = "Twice", icon = "W" } },
+    true
+  )
+  -- предпосылка: настройка действует — у соседней выноски с текстом клеток 2
+  local m =
+    child.lua("return icon_space.settle(...)[1]", { { { lnum = 2, t = 5, icon = "W", gap = 2 } } })
+  eq(S.report("строка 2", m, "W", 2), S.expected("строка 2", "W", 2))
+  local after = eol()
+  eq({ eol_cell = after }, { eol_cell = before })
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { "- !", "- !! x", "конец" })
 end
 
 -- Закон на случайных документах: символы длиной 1–3 из знаков пунктуации, с экранированием и без,
@@ -248,8 +303,10 @@ local function random_doc(seed)
       ks[sym] = { name = "K" .. k, icon = icon }
       for _ = 1, r.int(2) do
         local marker, gap = r.pick(MARKERS), (" "):rep(r.int(3))
-        lines[#lines + 1] = marker .. gap .. word .. " " .. r.pick(TEXTS)
-        rows[#rows + 1] = { lnum = #lines, t = #marker + #gap + #word + 1, icon = icon }
+        local spaces = r.chance(0.8) and 1 or 2
+        lines[#lines + 1] = marker .. gap .. word .. (" "):rep(spaces) .. r.pick(TEXTS)
+        rows[#rows + 1] =
+          { lnum = #lines, t = #marker + #gap + #word + spaces, icon = icon, gap = S.gap(spaces) }
         lines[#lines + 1] = ""
       end
     end
@@ -263,55 +320,47 @@ local function random_doc(seed)
   }
 end
 
+-- Один процесс на зерно: экран до setup — контроль, затем setup с настройкой и замер.
 local function law(seed)
   local d = random_doc(seed)
-  local res = {}
-  for _, on in ipairs({ false, true }) do
-    child.boot(40, 60)
-    child.o.ambiwidth = d.ambiwidth
-    child.setup_space(d.kinds, on)
-    child.edit(d.lines)
-    child.wo.conceallevel = d.conceal
-    child.api.nvim_win_set_cursor(0, { #d.lines, 0 })
-    local rows = {}
-    for i, r in ipairs(d.rows) do
-      rows[i] = { lnum = r.lnum, t = r.t, icon = r.icon }
-    end
-    res[on] = child.lua("return icon_space.settle(...)", { rows, S.gap(on) })
-    if not vim.deep_equal(child.api.nvim_buf_get_lines(0, 0, -1, false), d.lines) then
-      return "буфер изменён"
-    end
+  child.boot(40, 60)
+  child.o.ambiwidth = d.ambiwidth
+  child.edit(d.lines)
+  child.wo.conceallevel = d.conceal
+  child.api.nvim_win_set_cursor(0, { #d.lines, 0 })
+  local control = child.control(d.rows)
+  child.setup_space(d.kinds, true)
+  local res = child.lua("return icon_space.settle(...)", { d.rows })
+  if not vim.deep_equal(child.api.nvim_buf_get_lines(0, 0, -1, false), d.lines) then
+    return "буфер изменён"
   end
   for i, r in ipairs(d.rows) do
-    for _, on in ipairs({ false, true }) do
-      local m = res[on][i]
-      if m.err or m.gap ~= S.gap(on) or m.icon ~= r.icon then
-        return ("строка %q, ambiwidth=%s, conceallevel=%d, настройка %s: клеток %s, иконка %q (ждали %d и %q)%s\n%s"):format(
-          d.lines[r.lnum],
-          d.ambiwidth,
-          d.conceal,
-          tostring(on),
-          tostring(m.gap),
-          tostring(m.icon),
-          S.gap(on),
-          r.icon,
-          m.err and (", " .. m.err) or "",
-          tostring(m.screen)
-        )
-      end
-    end
-    if res[true][i].row == res[false][i].row and res[true][i].col - res[false][i].col ~= 1 then
-      return ("строка %q: с настройкой текст сдвинут на %d клеток, а не на 1"):format(
+    local m = res[i]
+    if m.err or m.gap ~= r.gap or m.icon ~= r.icon then
+      return ("строка %q, ambiwidth=%s, conceallevel=%d: клеток %s, иконка %q (ждали %d и %q)%s\n%s"):format(
         d.lines[r.lnum],
-        res[true][i].col - res[false][i].col
+        d.ambiwidth,
+        d.conceal,
+        tostring(m.gap),
+        tostring(m.icon),
+        r.gap,
+        r.icon,
+        m.err and (", " .. m.err) or "",
+        tostring(m.screen)
+      )
+    end
+    if m.row == control[i].row and m.col - control[i].col ~= 1 then
+      return ("строка %q: текст сдвинут на %d клеток, а не на 1"):format(
+        d.lines[r.lnum],
+        m.col - control[i].col
       )
     end
   end
 end
 
-T["закон на случайных документах: ровно 1 и ровно 2 клетки для любых символов и ширин иконки"] = function()
+T["закон на случайных документах: с настройкой клеток на одну больше, чем пробелов, для любых символов и ширин"] = function()
   local base = tonumber(vim.env.MD_CALLOUTS_SEED) or 5005
-  local count = full and 300 or 12
+  local count = full and 300 or 1
   for seed = base, base + count - 1 do
     local err = law(seed)
     if err then
@@ -321,17 +370,21 @@ T["закон на случайных документах: ровно 1 и ро
 end
 
 -- Перенос строки в узком окне: весь текст пункта виден по своим клеткам, по порядку, ничего не съедено;
--- на строке экрана с иконкой между ней и текстом ровно 2 клетки. Ширины окна перебирают все положения
--- зазора относительно края.
+-- на строке экрана с иконкой между ней и текстом ровно 2 клетки. Полный объём перебирает ширины окна
+-- 12–30 (все положения зазора относительно края), быстрый срез — каждую третью.
 local LONG = "- !! alpha beta gamma delta epsilon zeta eta theta"
 local LONG_T = 5
-for _, case in ipairs({
+-- Быстрый срез — только wrap; полный — и linebreak, breakindent, showbreak.
+for ci, case in ipairs({
   { name = "wrap" },
   {
     name = "wrap, linebreak, breakindent, showbreak",
     wo = { linebreak = true, breakindent = true, showbreak = ">>" },
   },
 }) do
+  if not full and ci > 1 then
+    break
+  end
   T["перенос в узком окне с настройкой: текст виден целиком, " .. case.name] = function()
     child.boot(20, 40)
     child.setup_space({ ["!!"] = { name = "Twice", icon = "🔥" } }, true)
@@ -340,7 +393,7 @@ for _, case in ipairs({
     for k, v in pairs(case.wo or {}) do
       child.wo[k] = v
     end
-    for columns = 12, 30 do
+    for columns = 12, 30, full and 1 or 3 do
       child.o.columns = columns
       local res = child.lua(
         [[
@@ -456,8 +509,9 @@ T["движения курсора и выделение по тексту вы�
   gap_after("A!<Esc>", "- !! alpha beta,gamma end!")
 end
 
--- Правки и undo: после каждой правки настоящим вводом (каждая — свой шаг отмены) экран окна и число
--- своих меток равны раскраске того же текста с нуля; сдвиг следует за выноской, мусора нет.
+-- Правки и undo с настройкой: после каждой правки настоящим вводом (каждая — свой шаг отмены) экран
+-- окна и число своих меток равны раскраске того же текста с нуля; виртуальная клетка следует за
+-- выноской, мусора нет. Без настройки то же держит ядро (К5, test_edits).
 -- Подсветка tree-sitter и syntax в обоих буферах выключена: на экране сравнивается только наше.
 local EDIT_DOC = {
   "- ! alpha",
@@ -504,10 +558,22 @@ local function chain(seed, steps)
     ["!!"] = { name = "Twice", icon = "🔥" },
     ["->"] = { name = "Arrow", icon = "→" },
     ["+"] = { name = "Plus", icon = "中" },
-  }, seed % 2 == 1 or r.chance(0.5))
+  }, true)
   child.edit(EDIT_DOC)
   child.lua("icon_space.plain_buffers = true; icon_space.plain(0)")
   child.fn.setreg('"', "- !! из регистра\n", "l")
+  -- предпосылка: настройка действует — у первой выноски клеток 2 (иначе цепочка сверяет только ядро)
+  child.api.nvim_win_set_cursor(0, { #EDIT_DOC, 0 })
+  local m = child.lua(
+    "return icon_space.settle(...)[1]",
+    { { { lnum = 1, t = 4, icon = "✓", gap = 2 } } }
+  )
+  if m.gap ~= 2 then
+    return ("открытие: у %q клеток %s, а не 2"):format(
+      EDIT_DOC[1],
+      tostring(m.gap)
+    )
+  end
   local err = child.lua("return icon_space.converged() or false")
   if err then
     return "открытие: " .. err
@@ -533,9 +599,9 @@ local function chain(seed, steps)
   end
 end
 
-T["правки и undo настоящим вводом: экран и свои метки равны раскраске с нуля"] = function()
+T["правки и undo настоящим вводом с настройкой: экран и свои метки равны раскраске с нуля"] = function()
   local base = tonumber(vim.env.MD_CALLOUTS_SEED) or 5100
-  local chains, steps = full and 200 or 6, full and 50 or 25
+  local chains, steps = full and 200 or 1, full and 50 or 8
   for seed = base, base + chains - 1 do
     local err = chain(seed, steps)
     if err then

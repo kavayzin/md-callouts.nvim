@@ -1,5 +1,9 @@
 -- Общие средства тестов пробела после иконки (#5): дочерний Neovim, настройка и замер клеток экрана.
--- Замер не читает метки: он смотрит на ячейки окна, поэтому не зависит от того, как плагин рисует.
+-- Замер не читает метки: он смотрит на ячейки окна (иконку ядро рисует по окну, ephemeral overlay —
+-- договор К3 tests/exam/probe.lua), поэтому не зависит от того, как плагин рисует.
+-- Число клеток «одна без настройки» держит ядро (test_screen, test_stand); здесь — только то, что
+-- добавляет #5: с настройкой клеток на одну больше, чем пробелов в буфере, и текст сдвинут ровно на
+-- одну клетку против экрана того же окна до setup (решения владельца 7811327940, п. 1, 2, 5).
 --
 -- Клетки между иконкой и текстом считаются так: знак начала текста ищется по screenpos (curscol —
 -- клетка самого знака, а не виртуального текста перед ним), влево от него считаются пустые клетки,
@@ -9,9 +13,10 @@ local M = {}
 -- Настройка «пробел после иконки»: имя ключа setup — одно место; его назначит plan.
 M.OPTION = "icon_space"
 
--- Число клеток между иконкой и текстом: инвариант #2 и закон #5.
-function M.gap(on)
-  return on and 2 or 1
+-- Клеток между иконкой и текстом с настройкой: пробелов в буфере после записи символа плюс одна
+-- (решение владельца 7811327940, п. 2).
+function M.gap(spaces)
+  return spaces + 1
 end
 
 -- Код, который ставится в дочерний Neovim один раз: _G.icon_space.
@@ -57,6 +62,7 @@ M.CHILD = [[
     return { gap = n, icon = icon, row = row, col = tc, screen = S.row_text(row) }
   end
   -- Ждёт до 500 мс (договор К5 #2), пока замер всех строк не станет таким, как надо.
+  -- У строки свой want_gap (r.gap) или общий.
   function S.settle(rows, want_gap)
     local res
     vim.wait(500, function()
@@ -65,11 +71,21 @@ M.CHILD = [[
       local ok = true
       for i, r in ipairs(rows) do
         res[i] = S.measure(r.lnum, r.t)
-        ok = ok and res[i].gap == want_gap and res[i].icon == r.icon
+        ok = ok and res[i].gap == (r.gap or want_gap) and res[i].icon == r.icon
       end
       return ok
     end, 5)
     return res
+  end
+  -- Клетка начала текста каждой строки до setup (экран того же окна без плагина).
+  function S.control(rows)
+    vim.cmd("redraw!")
+    local out = {}
+    for i, r in ipairs(rows) do
+      local p = vim.fn.screenpos(0, r.lnum, r.t + 1)
+      out[i] = { row = p.row, col = p.curscol }
+    end
+    return out
   end
   -- Ячейки окна целиком: текст и атрибуты.
   function S.grid()
@@ -169,19 +185,10 @@ function M.child()
   function child.measure(lnum, t)
     return child.lua("return icon_space.measure(...)", { lnum, t })
   end
-  return child
-end
-
--- Строка выноски документа: номер строки (с 1) и байт начала текста (с 0) — по символу в строке.
--- word — символ, как он записан в строке (с косой, если экранирован).
-function M.locate(lines, word)
-  for i, l in ipairs(lines) do
-    local s, e = l:find(" " .. word .. " ", 1, true)
-    if s then
-      return { lnum = i, t = e }
-    end
+  function child.control(rows)
+    return child.lua("return icon_space.control(...)", { rows })
   end
-  error("в документе нет символа " .. word)
+  return child
 end
 
 -- Понятное сообщение замера для eq: то, что сравнивается, и экранная строка.
