@@ -170,6 +170,10 @@ function M.new()
     icon_cells = function(icon)
       return vim.fn.strdisplaywidth(icon)
     end,
+    focus = function(win)
+      local current = win == vim.api.nvim_get_current_win()
+      return vim.api.nvim_win_get_cursor(win)[1] - 1, current and vim.fn.mode() or nil
+    end,
   }
 end
 

@@ -16,6 +16,16 @@ function M.start(draw)
   })
 end
 
+---Перерисовать окна: Neovim сам не перерисует прежнюю строку курсора и строки после смены режима, а `on_line`
+---решает, снята ли иконка, заново в каждом кадре.
+---@param wins integer[]
+---@hsl command
+function M.redraw(wins)
+  for _, win in ipairs(wins) do
+    vim.api.nvim__redraw({ win = win, valid = false })
+  end
+end
+
 ---Снять провайдера (disable): иконок на экране больше нет.
 ---@hsl command
 function M.stop()

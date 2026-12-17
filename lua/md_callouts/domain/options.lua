@@ -1,11 +1,13 @@
 -- Настройка пользователя как значение домена. Каркас #2.
 local Kinds = require("md_callouts.domain.kinds")
+local Reveal = require("md_callouts.domain.reveal")
 local Refusal = require("md_callouts.domain.refusal")
 
 ---Настройка плагина (#2: «setup задаёт набор видов; неверное — отказ при setup»). Единственное место, где
 ---сырая таблица `opts` превращается в значения домена: дальше по коду ходят только они.
 ---@class md_callouts.Options
 ---@field kinds md_callouts.Kinds
+---@field reveal md_callouts.Reveal
 ---@field filetypes string[]  типы файлов, буферы которых раскрашиваются; по умолчанию { "markdown" }
 ---@hsl value
 local Options = {}
@@ -46,7 +48,11 @@ function Options.new(raw)
       filetypes[#filetypes + 1] = filetype
     end
   end
-  return setmetatable({ kinds = kinds, filetypes = filetypes }, Options)
+  local reveal, refusal = Reveal.new(raw.reveal)
+  if not reveal then
+    return nil, refusal
+  end
+  return setmetatable({ kinds = kinds, filetypes = filetypes, reveal = reveal }, Options)
 end
 
 return Options

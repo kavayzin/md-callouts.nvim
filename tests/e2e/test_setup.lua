@@ -88,7 +88,7 @@ local DEFAULT_GROUPS = {
 
 T["без настроек раскрашены семь видов по умолчанию: & Note, ? Question, ! Important, ~ Misc, @ Person, $ Money, % Percent"] = function()
   open(DEFAULT)
-  child.lua([[require("md_callouts").setup()]])
+  child.lua([[require("md_callouts").setup({ reveal = { cursor_line = false, modes = {} } })]])
   eq(callout_rows(), { 0, 1, 2, 3, 4, 5, 6 })
   eq(color_groups(), DEFAULT_GROUPS)
   -- иконка нарисована: в зазоре и на месте символа — не символ и не пустота, текст на месте
@@ -104,7 +104,7 @@ end
 T["группы видов по умолчанию связаны с группами темы, не равны Normal и не затирают заданные темой"] = function()
   child.api.nvim_set_hl(0, "MdCalloutImportant", { fg = 0x123456 })
   open(DEFAULT)
-  child.lua([[require("md_callouts").setup()]])
+  child.lua([[require("md_callouts").setup({ reveal = { cursor_line = false, modes = {} } })]])
   eq(child.api.nvim_get_hl(0, { name = "MdCalloutImportant" }).fg, 0x123456)
   local normal = child.api.nvim_get_hl(0, { name = "Normal", link = false })
   for _, g in ipairs(DEFAULT_GROUPS) do
@@ -136,6 +136,7 @@ end
 T["свой вид задаёт символ, имя группы и иконку; новый символ становится выноской"] = function()
   open({ "- ! a", "- = b", "- x c" })
   child.lua([[require("md_callouts").setup({
+    reveal = { cursor_line = false, modes = {} },
     kinds = { ["!"] = { name = "Hot", icon = "🔥" }, ["="] = { name = "Same", icon = "≡" } },
   })]])
   eq(callout_rows(), { 0, 1 })
@@ -234,9 +235,11 @@ T["знак разметки, составной символ и косая — 
 
 T["вид по умолчанию переопределяется по полям: только иконка — имя и группа прежние"] = function()
   open({ "- ! a" })
-  child.lua([[require("md_callouts").setup()]])
+  child.lua([[require("md_callouts").setup({ reveal = { cursor_line = false, modes = {} } })]])
   local group = color_groups()[1]
-  child.lua([[require("md_callouts").setup({ kinds = { ["!"] = { icon = "X" } } })]])
+  child.lua(
+    [[require("md_callouts").setup({ kinds = { ["!"] = { icon = "X" } }, reveal = { cursor_line = false, modes = {} } })]]
+  )
   eq(color_groups()[1], group)
   eq(cell(1, 2), "X")
 end
