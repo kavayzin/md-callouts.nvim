@@ -1,10 +1,10 @@
---# selene: allow(unused_variable)
 -- Единственный автомат «пункт ли это». Каркас #2.
 local continue = require("md_callouts.domain.continue")
 local starts = require("md_callouts.domain.starts")
 local leaf_step = require("md_callouts.domain.leaf_step")
 local opener = require("md_callouts.domain.opener")
-local State = require("md_callouts.domain.state")
+-- ОБХОД: импорт `state` снят — состояние собирают методы значения (`State:with_*`), модуль здесь не нужен;
+-- нужен он `snapshot` (`State.initial`), там импорт и добавлен.
 
 local M = {}
 
@@ -26,7 +26,31 @@ local M = {}
 ---@return md_callouts.Painting|nil
 ---@hsl pure
 function M.line(state, line, kinds)
-  return error("не сделано: шаг 3", 0)
+  local containers, leaf = state.containers, state.leaf
+  local matched, col, column, blank = continue.containers(containers, line)
+  if matched == #containers then
+    if leaf ~= nil then
+      local next_leaf, consumed = leaf_step.continue(leaf, line, col, column)
+      if consumed then
+        return state:with_leaf(next_leaf), nil
+      end
+      leaf = next_leaf
+    end
+    if not starts.can_open(line, col, column) then
+      if leaf ~= nil then
+        return state, opener.continues(leaf, line, col)
+      end
+      if blank then
+        return state:with_leaf(nil), nil
+      end
+    end
+  end
+  local next_containers, next_leaf, painting =
+    opener.open(containers, matched, leaf, line, col, column, kinds)
+  if rawequal(next_containers, containers) and rawequal(next_leaf, state.leaf) then
+    return state, painting
+  end
+  return state:with_containers(next_containers):with_leaf(next_leaf), painting
 end
 
 return M

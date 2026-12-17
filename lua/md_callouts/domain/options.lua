@@ -1,6 +1,7 @@
---# selene: allow(unused_variable)
 -- Настройка пользователя как значение домена. Каркас #2.
 local Kinds = require("md_callouts.domain.kinds")
+-- ОБХОД: импорт `refusal` — отказ `{ "filetypes" }` строит сама настройка, а в каркасе импорта нет.
+local Refusal = require("md_callouts.domain.refusal")
 
 ---Настройка плагина (#2: «setup задаёт набор видов; неверное — отказ при setup»). Единственное место, где
 ---сырая таблица `opts` превращается в значения домена: дальше по коду ходят только они.
@@ -15,7 +16,38 @@ Options.__index = Options
 ---@return md_callouts.Options|nil
 ---@return md_callouts.Refusal|nil err  путь поля (`{ "kinds", … }`, `{ "filetypes" }`); текст отказа собирает interface
 function Options.new(raw)
-  error("не сделано: шаг 1", 0)
+  if raw ~= nil and type(raw) ~= "table" then
+    return nil, Refusal.new({}, raw, "настройка — таблица")
+  end
+  raw = raw or {}
+  local kinds, err = Kinds.build(raw.kinds)
+  if not kinds then
+    return nil, err
+  end
+  local filetypes = { "markdown" }
+  if raw.filetypes ~= nil then
+    if type(raw.filetypes) ~= "table" then
+      return nil,
+        Refusal.new(
+          { "filetypes" },
+          raw.filetypes,
+          "типы файлов — список непустых строк"
+        )
+    end
+    filetypes = {}
+    for _, filetype in ipairs(raw.filetypes) do
+      if type(filetype) ~= "string" or filetype == "" then
+        return nil,
+          Refusal.new(
+            { "filetypes" },
+            raw.filetypes,
+            "типы файлов — список непустых строк"
+          )
+      end
+      filetypes[#filetypes + 1] = filetype
+    end
+  end
+  return setmetatable({ kinds = kinds, filetypes = filetypes }, Options)
 end
 
 return Options

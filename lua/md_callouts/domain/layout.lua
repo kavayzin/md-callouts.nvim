@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Раскладка иконки по окну. Каркас #2.
 local Cover = require("md_callouts.domain.cover")
 
@@ -12,7 +11,15 @@ local M = {}
 ---@return {col:integer, end_col:integer}
 ---@hsl pure
 function M.gap(line, col)
-  return error("не сделано: шаг 6", 0)
+  local from = col
+  while from > 0 do
+    local b = line:byte(from)
+    if b ~= 32 and b ~= 9 then
+      break
+    end
+    from = from - 1
+  end
+  return { col = from, end_col = col }
 end
 
 ---Единственное место правила иконки (К3). `slots` — зазор после маркера и записи символа по порядку, у каждого
@@ -28,7 +35,34 @@ end
 ---@return md_callouts.Cover[]
 ---@hsl pure
 function M.icon(slots, icon, icon_cells, after)
-  return error("не сделано: шаг 6", 0)
+  local total, first_vis, last_vis = 0, nil, nil
+  for i, s in ipairs(slots) do
+    if s.cells > 0 then
+      first_vis = first_vis or i
+      last_vis = i
+      total = total + s.cells
+    end
+  end
+  if not first_vis then
+    return {}
+  end
+  local icon_start = math.max(0, total - (after - 1) - icon_cells)
+  local covers = {}
+  local at = 0
+  for i = first_vis, last_vis do
+    local s = slots[i]
+    if s.cells > 0 then
+      if at + s.cells <= icon_start then
+        covers[#covers + 1] = Cover.new(s.col, s.end_col, string.rep(" ", s.cells), false)
+      else
+        local text = string.rep(" ", icon_start - at) .. icon .. string.rep(" ", after - 1)
+        covers[#covers + 1] = Cover.new(s.col, slots[last_vis].end_col, text, true)
+        break
+      end
+      at = at + s.cells
+    end
+  end
+  return covers
 end
 
 return M

@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Раскраска строки: что нарисовать для выноски в этой строке. Каркас #2.
 
 ---Раскраска строки (словарь #1: «что нарисовать — отрезок цвета и иконка на месте символа; значение, а не вызов
@@ -19,7 +18,7 @@ Painting.__index = Painting
 ---@param anchor md_callouts.Symbol|nil
 ---@return md_callouts.Painting
 function Painting.new(kind, color, anchor)
-  error("не сделано: шаг 2", 0)
+  return setmetatable({ kind = kind, color = color, anchor = anchor }, Painting)
 end
 
 ---Клеток прежнего разделителя, которые остаются после иконки: в #2 — 1 для любого вида; #5 меняет только эту
@@ -31,7 +30,7 @@ end
 ---@return integer
 ---@hsl pure
 function Painting.after(_kind)
-  return error("не сделано: шаг 2", 0)
+  return 1
 end
 
 return Painting

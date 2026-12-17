@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Покрытие: чем закрыть байты записи символа. Каркас #2.
 
 ---Одно покрытие раскладки иконки: байты строки `col`..`end_col` закрывает `text` (пробелы или иконка).
@@ -18,7 +17,7 @@ Cover.__index = Cover
 ---@param is_icon boolean
 ---@return md_callouts.Cover
 function Cover.new(col, end_col, text, is_icon)
-  error("не сделано: шаг 6", 0)
+  return setmetatable({ col = col, end_col = end_col, text = text, is_icon = is_icon }, Cover)
 end
 
 return Cover

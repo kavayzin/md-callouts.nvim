@@ -1,6 +1,5 @@
---# selene: allow(unused_variable)
 -- Шаг автомата «лист». Каркас #2.
-local Leaf = require("md_callouts.domain.leaf")
+-- ОБХОД: импорт `leaf` снят — шаг листы не строит (возвращает тот же лист или nil), импорт не использован.
 local cells = require("md_callouts.domain.cells")
 local html = require("md_callouts.domain.html")
 
@@ -21,7 +20,35 @@ local M = {}
 ---@return boolean consumed  строка принадлежит листу: начало блока не ищем
 ---@hsl pure
 function M.continue(leaf, line, col, column)
-  return error("не сделано: шаг 3", 0)
+  local next_col, _, indent = cells.first_nonblank(line, col, column)
+  local blank = next_col >= #line
+  local t = leaf.type
+  if t == "paragraph" then
+    if blank then
+      return nil, true
+    end
+    return leaf, false
+  elseif t == "fence" then
+    if indent <= 3 and line:sub(next_col + 1, next_col + 1) == leaf.char then
+      local run = line:match("^" .. leaf.char .. "+()[ \t]*$", next_col + 1)
+      if run and run - next_col - 1 >= leaf.len then
+        return nil, true
+      end
+    end
+    return leaf, true
+  elseif t == "code" then
+    if indent >= 4 or blank then
+      return leaf, true
+    end
+    return nil, false
+  end
+  if blank and leaf.html_end >= 6 then
+    return nil, false
+  end
+  if html.ends(leaf.html_end, line, col) then
+    return nil, true
+  end
+  return leaf, true
 end
 
 return M

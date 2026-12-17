@@ -1,7 +1,5 @@
---# selene: allow(unused_variable)
 -- Состояние автомата блоков CommonMark в начале строки. Каркас #2.
-local Container = require("md_callouts.domain.container")
-local Leaf = require("md_callouts.domain.leaf")
+-- ОБХОД: импорты `container` и `leaf` сняты — равенство берётся методами значений (`equals`), модули здесь не нужны.
 
 ---Состояние разбора в начале строки: открытые контейнеры (`Container`, снаружи внутрь) и открытый лист
 ---(`Leaf` или nil). Закон префикса: состояние строки r зависит только от строк 1..r — поэтому состояния равны
@@ -18,34 +16,73 @@ local Leaf = require("md_callouts.domain.leaf")
 local State = {}
 State.__index = State
 
+local INITIAL = setmetatable({ containers = {}, leaf = nil }, State)
+
+---@param a md_callouts.Leaf|nil
+---@param b md_callouts.Leaf|nil
+---@return boolean
+---@hsl pure
+local function same_leaf(a, b)
+  if a == nil or b == nil then
+    return rawequal(a, b)
+  end
+  return a:equals(b)
+end
+
+---@param a md_callouts.Container[]
+---@param b md_callouts.Container[]
+---@return boolean
+---@hsl pure
+local function same_containers(a, b)
+  if rawequal(a, b) then
+    return true
+  end
+  if #a ~= #b then
+    return false
+  end
+  for i = 1, #a do
+    if not a[i]:equals(b[i]) then
+      return false
+    end
+  end
+  return true
+end
+
 ---@param containers md_callouts.Container[]
 ---@param leaf md_callouts.Leaf|nil
 ---@return md_callouts.State  единственный конструктор значения
 function State.new(containers, leaf)
-  error("не сделано: шаг 2", 0)
+  return setmetatable({ containers = containers, leaf = leaf }, State)
 end
 
 ---@return md_callouts.State  состояние перед первой строкой документа
 function State.initial()
-  error("не сделано: шаг 2", 0)
+  return INITIAL
 end
 
 ---@param leaf md_callouts.Leaf|nil
 ---@return md_callouts.State  `self`, если лист тот же (`Leaf:equals`), иначе новое
 function State:with_leaf(leaf)
-  error("не сделано: шаг 2", 0)
+  if same_leaf(self.leaf, leaf) then
+    return self
+  end
+  return State.new(self.containers, leaf)
 end
 
 ---@param containers md_callouts.Container[]
 ---@return md_callouts.State  `self`, если контейнеры те же, иначе новое
 function State:with_containers(containers)
-  error("не сделано: шаг 2", 0)
+  if same_containers(self.containers, containers) then
+    return self
+  end
+  return State.new(containers, self.leaf)
 end
 
 ---@param other md_callouts.State
 ---@return boolean  равенство по значению
 function State:equals(other)
-  error("не сделано: шаг 2", 0)
+  return rawequal(self, other)
+    or (same_containers(self.containers, other.containers) and same_leaf(self.leaf, other.leaf))
 end
 
 return State

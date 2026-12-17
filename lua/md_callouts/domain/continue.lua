@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Шаг автомата «продолжение контейнеров». Каркас #2.
 
 local cells = require("md_callouts.domain.cells")
@@ -20,7 +19,33 @@ local M = {}
 ---@return boolean blank    после префикса только пробелы и табы
 ---@hsl pure
 function M.containers(containers, line)
-  return error("не сделано: шаг 3", 0)
+  local col, column, matched = 0, 0, 0
+  local len = #line
+  for i = 1, #containers do
+    local c = containers[i]
+    local next_col, next_column, indent = cells.first_nonblank(line, col, column)
+    if c.kind == "quote" then
+      if indent >= 4 or line:byte(next_col + 1) ~= 62 then
+        break
+      end
+      col, column = next_col + 1, next_column + 1
+      local b = line:byte(col + 1)
+      if b == 32 or b == 9 then
+        col, column = cells.shift(line, col, column, 1)
+      end
+    elseif next_col >= len then
+      if c.empty then
+        break
+      end
+      col, column = next_col, next_column
+    elseif indent >= c.width then
+      col, column = cells.shift(line, col, column, c.width)
+    else
+      break
+    end
+    matched = i
+  end
+  return matched, col, column, cells.first_nonblank(line, col, column) >= len
 end
 
 return M

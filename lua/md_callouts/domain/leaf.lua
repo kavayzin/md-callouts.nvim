@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Лист (открытый листовой блок) CommonMark. Каркас #2.
 
 ---Открытый листовой блок после строки (термин CommonMark «leaf block»): абзац — обычный или абзац выноски
@@ -15,10 +14,16 @@
 local Leaf = {}
 Leaf.__index = Leaf
 
+local PLAIN = setmetatable({ type = "paragraph" }, Leaf)
+local CODE = setmetatable({ type = "code" }, Leaf)
+
 ---@param kind md_callouts.Kind|nil  nil — обычный абзац
 ---@return md_callouts.Leaf
 function Leaf.paragraph(kind)
-  error("не сделано: шаг 2", 0)
+  if kind == nil then
+    return PLAIN
+  end
+  return setmetatable({ type = "paragraph", kind = kind }, Leaf)
 end
 
 ---@param char string
@@ -26,24 +31,32 @@ end
 ---@param indent integer
 ---@return md_callouts.Leaf
 function Leaf.fence(char, len, indent)
-  error("не сделано: шаг 2", 0)
+  return setmetatable({ type = "fence", char = char, len = len, indent = indent }, Leaf)
 end
 
 ---@return md_callouts.Leaf
 function Leaf.code()
-  error("не сделано: шаг 2", 0)
+  return CODE
 end
 
 ---@param html_end integer
 ---@return md_callouts.Leaf
 function Leaf.html(html_end)
-  error("не сделано: шаг 2", 0)
+  return setmetatable({ type = "html", html_end = html_end }, Leaf)
 end
 
 ---@param other md_callouts.Leaf
 ---@return boolean
 function Leaf:equals(other)
-  error("не сделано: шаг 2", 0)
+  return rawequal(self, other)
+    or (
+      self.type == other.type
+      and rawequal(self.kind, other.kind)
+      and self.char == other.char
+      and self.len == other.len
+      and self.indent == other.indent
+      and self.html_end == other.html_end
+    )
 end
 
 return Leaf

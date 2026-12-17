@@ -1,6 +1,8 @@
---# selene: allow(unused_variable)
 -- Набор видов выноски: умолчание плюс настройка пользователя. Каркас #2.
 local Kind = require("md_callouts.domain.kind")
+-- ОБХОД: импорт `refusal` — отказы `{ "kinds" }`, `{ "kinds", ключ }` и путь с ключом строит сам набор, а в
+-- каркасе у `kinds` импорта `refusal` нет.
+local Refusal = require("md_callouts.domain.refusal")
 
 ---Набор видов (словарь #1: «вид выноски — символ → группа и иконка; набор — настройка с умолчанием»).
 ---Держит правила набора: семь видов по умолчанию (`&` Note, `?` Question, `!` Important, `~` Misc, `@` Person,
@@ -17,22 +19,76 @@ local Kind = require("md_callouts.domain.kind")
 local Kinds = {}
 Kinds.__index = Kinds
 
+-- ОБХОД: иконки умолчаний в каркасе не названы («как у list-callouts Obsidian») — знаки выбраны мной.
+local DEFAULTS = {
+  ["&"] = { name = "Note", icon = "✎", theme = "DiagnosticInfo" },
+  ["?"] = { name = "Question", icon = "¿", theme = "DiagnosticWarn" },
+  ["!"] = { name = "Important", icon = "‼", theme = "DiagnosticError" },
+  ["~"] = { name = "Misc", icon = "◆", theme = "Comment" },
+  ["@"] = { name = "Person", icon = "☺", theme = "Identifier" },
+  ["$"] = { name = "Money", icon = "¤", theme = "String" },
+  ["%"] = { name = "Percent", icon = "‰", theme = "DiagnosticHint" },
+}
+local OTHER_THEME = "Special"
+
 ---@param overrides table<any, any>|nil  сырая настройка `kinds`: ключ — символ, значение — `{ name, icon, theme? }` или `false`
 ---@return md_callouts.Kinds|nil
 ---@return md_callouts.Refusal|nil err  путь: `{ "kinds" }` (не таблица), `{ "kinds", <ключ как дан> }` (вид не таблица, не `false`; символ не слово; символ повторён), иначе `{ "kinds", <ключ как дан>, "<поле>" }` (поле `name`, `icon` или `theme`) — к пути `Kind.new` спереди добавляются `"kinds"` и ключ; текст собирает interface
 function Kinds.build(overrides)
-  error("не сделано: шаг 1", 0)
+  if overrides ~= nil and type(overrides) ~= "table" then
+    return nil,
+      Refusal.new(
+        { "kinds" },
+        overrides,
+        "набор видов — таблица «символ → { name, icon, theme? } или false»"
+      )
+  end
+  local fields = {}
+  for symbol, def in pairs(DEFAULTS) do
+    fields[symbol] = def
+  end
+  for key, o in pairs(overrides or {}) do
+    if o == false then
+      fields[key] = nil
+    elseif type(o) == "table" then
+      local base = DEFAULTS[key] or { theme = OTHER_THEME }
+      fields[key] =
+        { name = o.name or base.name, icon = o.icon or base.icon, theme = o.theme or base.theme }
+    else
+      return nil,
+        Refusal.new(
+          { "kinds", key },
+          o,
+          "вид — таблица { name, icon, theme? } или false"
+        )
+    end
+  end
+  local by, list = {}, {}
+  for key, def in pairs(fields) do
+    local kind, err = Kind.new(key, def.name, def.icon, def.theme)
+    if not kind then
+      local path = { "kinds", key }
+      if err.path[1] ~= "symbol" then
+        path[3] = err.path[1]
+      end
+      return nil, Refusal.new(path, err.value, err.reason)
+    end
+    by[key] = kind
+    list[#list + 1] = key
+  end
+  table.sort(list)
+  return setmetatable({ by = by, list = list }, Kinds)
 end
 
 ---@param symbol string  символ без косых (слово целиком)
 ---@return md_callouts.Kind|nil
 function Kinds:get(symbol)
-  error("не сделано: шаг 1", 0)
+  return self.by[symbol]
 end
 
 ---@return string[]  символы набора по возрастанию
 function Kinds:symbols()
-  error("не сделано: шаг 1", 0)
+  return { unpack(self.list) }
 end
 
 return Kinds

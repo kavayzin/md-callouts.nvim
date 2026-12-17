@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Вид выноски: символ → группа подсветки и иконка. Каркас #2: тела — отказ «не сделано».
 local Refusal = require("md_callouts.domain.refusal")
 local Symbol = require("md_callouts.domain.symbol")
@@ -26,7 +25,25 @@ Kind.__index = Kind
 ---@return md_callouts.Kind|nil
 ---@return md_callouts.Refusal|nil err  путь из одного имени поля — `{ "symbol" }`, `{ "name" }`, `{ "icon" }` или `{ "theme" }`; `value` — полученное значение; `Kinds.build` дописывает спереди `"kinds"` и ключ; текст собирает interface
 function Kind.new(symbol, name, icon, theme)
-  error("не сделано: шаг 1", 0)
+  local ok, reason = Symbol.check(symbol)
+  if not ok then
+    return nil, Refusal.new({ "symbol" }, symbol, reason)
+  end
+  if type(name) ~= "string" or not name:match("^%w+$") then
+    return nil,
+      Refusal.new({ "name" }, name, "имя — буквы и цифры без пробелов")
+  end
+  if type(icon) ~= "string" or not icon:match("^[\1-\127\194-\244][\128-\191]*$") then
+    return nil, Refusal.new({ "icon" }, icon, "иконка — один знак")
+  end
+  if type(theme) ~= "string" or theme == "" or theme:find("%s") then
+    return nil,
+      Refusal.new({ "theme" }, theme, "тема — имя группы без пробелов")
+  end
+  return setmetatable(
+    { symbol = symbol, name = name, group = "MdCallout" .. name, icon = icon, theme = theme },
+    Kind
+  )
 end
 
 return Kind
