@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Закреплённые инструменты проверки — в .deps/ (Linux x86_64): Neovim, mini.test, StyLua, selene.
+# Закреплённые инструменты проверки — в .deps/ (Linux x86_64): Neovim, mini.test, StyLua, selene;
+# для экзамена #2 — корпус и эталон CommonMark, соседние плагины markdown (данные и Lua, не бинарники).
 # Версии и sha256 живут только здесь; CI, облако и сервер ставят их этой же командой.
 # Готовые сборки, компилятор не нужен. Повторный запуск ничего не качает.
 set -euo pipefail
@@ -9,6 +10,10 @@ NVIM=v0.13.0
 MINI_TEST=v0.18.0
 STYLUA=v2.7.0
 SELENE=0.33.0
+CM_SPEC=0.31.2         # спецификация CommonMark: spec.txt — корпус Э1
+COMMONMARK_JS=0.31.2   # эталон Э1/Э2: commonmark.js автора спецификации (dist — только в npm-пакете)
+RENDER_MARKDOWN=v8.15.0
+MARKVIEW=v29.0.0
 
 D=.deps
 mkdir -p "$D/dl" "$D/bin"
@@ -57,3 +62,30 @@ fetch "selene-$SELENE.zip" \
   713a9c35758e51ca008a00f6fdc2bdfe36504a04212f06e63013fa5a6fe41168
 unpack "selene-$SELENE" "unzip -q ../dl/selene-$SELENE.zip && chmod +x selene"
 ln -sfn "../selene-$SELENE/selene" "$D/bin/selene"
+
+# Экзамен #2. Корпус Э1 — spec.txt; эталон Э1/Э2 — dist/commonmark.js (запускает node, см. bin/exam);
+# соседи Э5 — настоящие плагины markdown, грузятся в дочерний Neovim тестов.
+fetch "commonmark-spec-$CM_SPEC.tar.gz" \
+  "https://github.com/commonmark/commonmark-spec/archive/refs/tags/$CM_SPEC.tar.gz" \
+  33b3b9d141e25f294d23b3962d310880a74a6b3aad3d61895e65bb2390d799d0
+unpack "commonmark-spec-$CM_SPEC" "tar xzf ../dl/commonmark-spec-$CM_SPEC.tar.gz --strip-components=1"
+ln -sfn "commonmark-spec-$CM_SPEC" "$D/commonmark-spec"
+
+fetch "commonmark.js-$COMMONMARK_JS.tgz" \
+  "https://registry.npmjs.org/commonmark/-/commonmark-$COMMONMARK_JS.tgz" \
+  da3b40eb5a06824b4618ed5a2964bec3f4e6a95fd3dd904715f9293c777828f1
+unpack "commonmark.js-$COMMONMARK_JS" "tar xzf ../dl/commonmark.js-$COMMONMARK_JS.tgz --strip-components=1"
+ln -sfn "commonmark.js-$COMMONMARK_JS" "$D/commonmark.js"
+
+fetch "render-markdown.nvim-$RENDER_MARKDOWN.tar.gz" \
+  "https://github.com/MeanderingProgrammer/render-markdown.nvim/archive/refs/tags/$RENDER_MARKDOWN.tar.gz" \
+  b842e64a070958c63108a736e729e4b2884eaee839cdece481892fd94e9b2727
+unpack "render-markdown.nvim-$RENDER_MARKDOWN" \
+  "tar xzf ../dl/render-markdown.nvim-$RENDER_MARKDOWN.tar.gz --strip-components=1"
+ln -sfn "render-markdown.nvim-$RENDER_MARKDOWN" "$D/render-markdown.nvim"
+
+fetch "markview.nvim-$MARKVIEW.tar.gz" \
+  "https://github.com/OXY2DEV/markview.nvim/archive/refs/tags/$MARKVIEW.tar.gz" \
+  7eb8298c758bfe5a3af30e53971e1be6a3d9fd661429d1ccc2a293ba78057a6a
+unpack "markview.nvim-$MARKVIEW" "tar xzf ../dl/markview.nvim-$MARKVIEW.tar.gz --strip-components=1"
+ln -sfn "markview.nvim-$MARKVIEW" "$D/markview.nvim"
