@@ -25,8 +25,38 @@ M.sections = {
   ["Lists"] = true,
 }
 
--- Что вставляется: символ вида, он же экранированный, экранированная косая и entity того же знака.
-M.heads = { "! ", "\\! ", "\\\\! ", "&#33; ", "? " }
+-- Что вставляется в позицию k корпуса (модель символа, решение владельца 7809742004): символ вида
+-- как есть; его запись с косой перед каждым знаком пунктуации; косая перед символом как есть (`\\!!` —
+-- запись `!!`, `\\b` — слово `\\b`, не символ `b`); экранированная косая перед ним;
+-- первый знак числовой ссылкой; символ другого вида; слово длиннее символа — символ и буква,
+-- символ и его первый знак (`!` → `!!` — другой вид, `!!` → `!!!` — не вид). Символ идёт по кругу
+-- всех видов экзамена (tests/exam/probe.lua): каждый вид встречает каждый раздел спецификации.
+M.symbols = require("exam.probe").symbols()
+
+local PUNCT = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
+-- Запись символа с косой перед каждым знаком пунктуации ASCII: так пишется любой символ.
+function M.escaped(sym)
+  return (sym:gsub(".", function(ch)
+    return PUNCT:find(ch, 1, true) and "\\" .. ch or ch
+  end))
+end
+
+function M.heads(k)
+  local n = #M.symbols
+  local s, o = M.symbols[k % n + 1], M.symbols[(k + 5) % n + 1]
+  local entity = ("&#%d;"):format(s:byte(1)) .. s:sub(2)
+  return {
+    s .. " ",
+    M.escaped(s) .. " ",
+    "\\" .. s .. " ",
+    "\\\\" .. s .. " ",
+    entity .. " ",
+    o .. " ",
+    s .. "x ",
+    s .. s:sub(1, 1) .. " ",
+  }
+end
 
 local fence = string.rep("`", 32)
 
@@ -62,7 +92,7 @@ end
 
 -- Корпус: варианты примеров из разделов M.sections. Порядок детерминирован — по нему ключ фикстуры.
 function M.corpus(spec_text)
-  local docs = {}
+  local docs, k = {}, 0
   for _, ex in ipairs(M.examples(spec_text)) do
     if M.sections[ex.section] then
       docs[#docs + 1] = { id = ex.number .. ":0", text = ex.markdown }
@@ -71,7 +101,8 @@ function M.corpus(spec_text)
         for c = 0, #line do
           local prev = c == 0 and "" or line:sub(c, c)
           if prev == "" or prev == " " or prev == "\t" then
-            for h, head in ipairs(M.heads) do
+            k = k + 1
+            for h, head in ipairs(M.heads(k)) do
               local copy = vim.list_slice(lines)
               copy[r] = line:sub(1, c) .. head .. line:sub(c + 1)
               docs[#docs + 1] = {
