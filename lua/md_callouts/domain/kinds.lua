@@ -30,10 +30,11 @@ local DEFAULTS = {
   ["%"] = { name = "Percent", icon = "‰", theme = "DiagnosticHint" },
 }
 local OTHER_THEME = "Special"
+local FIELDS = { name = true, icon = true, theme = true, color = true }
 
----@param overrides table<any, any>|nil  сырая настройка `kinds`: ключ — символ, значение — `{ name, icon, theme? }` или `false`
+---@param overrides table<any, any>|nil  сырая настройка `kinds`: ключ — символ, значение — `{ name, icon, theme?, color? }` или `false`
 ---@return md_callouts.Kinds|nil
----@return md_callouts.Refusal|nil err  путь: `{ "kinds" }` (не таблица), `{ "kinds", <ключ как дан> }` (вид не таблица, не `false`; символ не слово; символ повторён), иначе `{ "kinds", <ключ как дан>, "<поле>" }` (поле `name`, `icon` или `theme`) — к пути `Kind.new` спереди добавляются `"kinds"` и ключ; текст собирает interface
+---@return md_callouts.Refusal|nil err  путь: `{ "kinds" }` (не таблица), `{ "kinds", <ключ как дан> }` (вид не таблица, не `false`; символ не слово; символ повторён), иначе `{ "kinds", <ключ как дан>, "<поле>" }` (поле `name`, `icon`, `theme` или `color`; лишний ключ — тоже его имя) — к пути `Kind.new` спереди добавляются `"kinds"` и ключ; текст собирает interface
 function Kinds.build(overrides)
   if overrides ~= nil and type(overrides) ~= "table" then
     return nil,
@@ -51,9 +52,23 @@ function Kinds.build(overrides)
     if o == false then
       fields[key] = nil
     elseif type(o) == "table" then
+      for field in pairs(o) do
+        if not FIELDS[field] then
+          return nil,
+            Refusal.new(
+              { "kinds", key, field },
+              o[field],
+              "лишний ключ вида — допустимы name, icon, theme, color"
+            )
+        end
+      end
       local base = DEFAULTS[key] or { theme = OTHER_THEME }
-      fields[key] =
-        { name = o.name or base.name, icon = o.icon or base.icon, theme = o.theme or base.theme }
+      fields[key] = {
+        name = o.name or base.name,
+        icon = o.icon or base.icon,
+        theme = o.theme or base.theme,
+        color = o.color,
+      }
     else
       return nil,
         Refusal.new(
@@ -65,7 +80,7 @@ function Kinds.build(overrides)
   end
   local by, list = {}, {}
   for key, def in pairs(fields) do
-    local kind, err = Kind.new(key, def.name, def.icon, def.theme)
+    local kind, err = Kind.new(key, def.name, def.icon, def.theme, def.color)
     if not kind then
       local path = { "kinds", key }
       if err.path[1] ~= "symbol" then
