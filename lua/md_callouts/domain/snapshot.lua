@@ -29,13 +29,13 @@ local Snapshot = {}
 Snapshot.__index = Snapshot
 
 ---Снимок из кусков `chunks[1..keep]`, строк `1..n` массивов `states` и `paintings`, нарезанных на куски не длиннее
----`CHUNK` (поровну), и кусков `chunks[resume..]`. Единственный конструктор значения.
+---`CHUNK` (поровну), и кусков `chunks[resume..]` (без `resume` хвоста нет). Единственный конструктор значения.
 ---@param chunks table[]  куски прежнего снимка
 ---@param keep integer
 ---@param states md_callouts.State[]
 ---@param paintings table<integer, md_callouts.Painting>
 ---@param n integer
----@param resume integer
+---@param resume integer|nil
 ---@return md_callouts.Snapshot
 function Snapshot.of(chunks, keep, states, paintings, n, resume)
   local out, starts, row = {}, {}, 0
@@ -49,9 +49,11 @@ function Snapshot.of(chunks, keep, states, paintings, n, resume)
     out[k] = { states = states, paintings = paintings, from = from, count = to - from }
     starts[k], row = row, row + to - from
   end
-  for k = resume, #chunks do
-    local at = #out + 1
-    out[at], starts[at], row = chunks[k], row, row + chunks[k].count
+  if resume then
+    for k = resume, #chunks do
+      local at = #out + 1
+      out[at], starts[at], row = chunks[k], row, row + chunks[k].count
+    end
   end
   return setmetatable({ chunks = out, starts = starts, count = row }, Snapshot)
 end
@@ -70,7 +72,7 @@ function Snapshot.scan(lines, kinds)
       paintings[i] = painting
     end
   end
-  return Snapshot.of({}, 0, states, paintings, #lines, 1)
+  return Snapshot.of({}, 0, states, paintings, #lines)
 end
 
 ---Кусок со строкой `row` (с 0): двоичный поиск по `starts`; за концом текста — последний кусок (у пустого снимка — 1).
@@ -121,7 +123,7 @@ function Snapshot:rescan(edit, line_count, line_at, kinds)
       paintings[n] = c.paintings[c.from + i]
     end
   end
-  for i = 1, first - (starts[keep + 1] or 0) do
+  for i = 1, first - (starts[keep + 1] or first) do -- строки куска до `first`; у пустого снимка их нет
     take(keep + 1, i)
   end
   -- состояние в начале строки `first` (с 0): прежнее, а за концом прежнего текста — после его последней строки
@@ -151,7 +153,7 @@ function Snapshot:rescan(edit, line_count, line_at, kinds)
     end
     row = row + 1
   end
-  local stop, resume = row, #chunks + 1
+  local stop, resume = row, nil
   if stop < line_count then
     -- до конца куска со строкой схождения
     local k = self:chunk(stop - delta)
