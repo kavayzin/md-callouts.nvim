@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Закреплённые инструменты проверки — в .deps/ (Linux x86_64): Neovim, mini.test, StyLua, selene.
+# Версии и sha256 живут только здесь; CI, облако и сервер ставят их этой же командой.
+# Готовые сборки, компилятор не нужен. Повторный запуск ничего не качает.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+NVIM=v0.13.0
+MINI_TEST=v0.18.0
+STYLUA=v2.7.0
+SELENE=0.33.0
+
+D=.deps
+mkdir -p "$D/dl" "$D/bin"
+
+# fetch <файл> <url> <sha256> — скачать в .deps/dl и сверить сумму.
+fetch() {
+  local out="$D/dl/$1"
+  if echo "$3  $out" | sha256sum -c --status 2>/dev/null; then return; fi
+  curl -fsSL --retry 3 -o "$out.part" "$2"
+  if ! echo "$3  $out.part" | sha256sum -c --status; then
+    echo "bin/deps: sha256 не сошлась: $2" >&2
+    exit 1
+  fi
+  mv "$out.part" "$out"
+}
+
+# unpack <каталог> <команда распаковки в $tmp> — распаковать один раз, целиком или никак.
+unpack() {
+  [ -d "$D/$1" ] && return
+  local tmp
+  tmp=$(mktemp -d "$D/tmp.XXXXXX")
+  (cd "$tmp" && eval "$2")
+  mv "$tmp" "$D/$1"
+}
+
+fetch "nvim-$NVIM.tar.gz" \
+  "https://github.com/neovim/neovim/releases/download/$NVIM/nvim-linux-x86_64.tar.gz" \
+  c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
+unpack "nvim-$NVIM" "tar xzf ../dl/nvim-$NVIM.tar.gz --strip-components=1"
+ln -sfn "../nvim-$NVIM/bin/nvim" "$D/bin/nvim"
+
+fetch "mini.test-$MINI_TEST.tar.gz" \
+  "https://github.com/nvim-mini/mini.test/archive/refs/tags/$MINI_TEST.tar.gz" \
+  67557aee7860bd6978db8e38ce77d2edad0f3d1001e9cda3a19f46bf8a72d74c
+unpack "mini.test-$MINI_TEST" "tar xzf ../dl/mini.test-$MINI_TEST.tar.gz --strip-components=1"
+ln -sfn "mini.test-$MINI_TEST" "$D/mini.test"
+
+fetch "stylua-$STYLUA.zip" \
+  "https://github.com/JohnnyMorganz/StyLua/releases/download/$STYLUA/stylua-linux-x86_64.zip" \
+  0614b17b21f02f8ac6f39723c5a2f1920c3421ecefa4e5a79e0e7a871d821849
+unpack "stylua-$STYLUA" "unzip -q ../dl/stylua-$STYLUA.zip && chmod +x stylua"
+ln -sfn "../stylua-$STYLUA/stylua" "$D/bin/stylua"
+
+fetch "selene-$SELENE.zip" \
+  "https://github.com/Kampfkarren/selene/releases/download/$SELENE/selene-$SELENE-linux.zip" \
+  713a9c35758e51ca008a00f6fdc2bdfe36504a04212f06e63013fa5a6fe41168
+unpack "selene-$SELENE" "unzip -q ../dl/selene-$SELENE.zip && chmod +x selene"
+ln -sfn "../selene-$SELENE/selene" "$D/bin/selene"
