@@ -75,7 +75,14 @@ function M.install(kinds)
       for i = 0, #word - 1 do
         units[#units + 1] = { col = col + i, end_col = col + i + 1 }
       end
-      return { text = word, col = col, end_col = col + #word, units = units }
+      return {
+        text = word,
+        col = col,
+        end_col = col + #word,
+        units = function()
+          return units
+        end,
+      }
     end,
   }
   package.loaded["md_callouts.domain.layout"] = {
