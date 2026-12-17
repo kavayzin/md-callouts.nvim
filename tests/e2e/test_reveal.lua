@@ -441,6 +441,19 @@ add(
       "верхнее (неактивное) окно после redraw!"
     )
     check(before, g, rb, only(6), "нижнее окно после redraw!")
+    -- вставка в нижнем (текущем) окне снимает все его строки, верхнее не трогает и после redraw!
+    child.type_keys("i")
+    child.cmd("redraw!")
+    g = grab()
+    check(
+      before,
+      g,
+      rt,
+      only(1),
+      "верхнее окно, вставка в нижнем, redraw!"
+    )
+    check(before, g, rb, all, "нижнее окно во вставке")
+    child.type_keys("<Esc>")
   end
 )
 
