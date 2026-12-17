@@ -39,7 +39,7 @@ function snapshot_of(lines, kinds, calls)
   function snap:line_count()
     return snap.count
   end
-  -- Ответ rescan: текст перечитывается целиком, `dirty` — по правилу П-6 (first..max(last_new, first+1)).
+  -- Ответ rescan: текст перечитывается целиком, `dirty` — по правилу П-6 (first..last_new вместе с last_new).
   function snap:rescan(edit, line_count, line_at)
     local fresh = {}
     for row = 0, line_count - 1 do
@@ -47,7 +47,7 @@ function snapshot_of(lines, kinds, calls)
     end
     calls.rescan[#calls.rescan + 1] = edit
     return snapshot_of(fresh, kinds, calls),
-      { first = edit.first, last = math.max(edit.last_new, edit.first + 1) }
+      { first = edit.first, last = math.min(edit.last_new + 1, line_count) }
   end
   return snap
 end

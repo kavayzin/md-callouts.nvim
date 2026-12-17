@@ -36,9 +36,11 @@ function Snapshot.scan(lines, kinds)
   return setmetatable({ states = states, paintings = paintings, count = count }, Snapshot)
 end
 
----Ответ — «строки, метки которых надо переставить» (П-6), а не «раскраска которых изменилась»: Neovim склеивает
----метки стёртых строк в строку `first`, а при удалении хвоста относит их за последнюю строку, поэтому ответ
----всегда включает `first..max(last_new, first+1)` и все строки до схождения состояний; если он доходит до
+---Ответ — «строки, метки которых надо переставить» (П-6), а не «раскраска которых изменилась»: Neovim сносит
+---метки стёртых строк в начало строки сразу за правкой — у правки, слитой из нескольких за такт, это может
+---быть любая строка до `last_new` включительно (вставка выше, удаление ниже: метки удалённой строки ложатся
+---в строку `last_new`), — а при удалении хвоста относит их за последнюю строку, поэтому ответ всегда включает
+---`first..last_new` (вместе с `last_new`) и все строки до схождения состояний; если он доходит до
 ---конца текста, `last == line_count` — и порт чистит метки до конца буфера, включая стоящие ниже последней строки.
 ---Край: правка в конце текста, когда `edit.first == line_count` (хвост удалён, новых строк нет), даёт
 ---`{ first = line_count, last = line_count }` — пустой отрезок строк с признаком «до конца буфера»: порт чистит метки,
@@ -84,7 +86,7 @@ function Snapshot:rescan(edit, line_count, line_at, kinds)
     states[i] = old_states[i - delta]
     paintings[i] = old_paintings[i - delta]
   end
-  local last = math.min(math.max(stop, first + 1), line_count)
+  local last = math.min(math.max(stop, edit.last_new + 1), line_count)
   local snapshot =
     setmetatable({ states = states, paintings = paintings, count = line_count }, Snapshot)
   return snapshot, { first = first, last = last }
