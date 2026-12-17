@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Все проверки одной командой: формат, линтер (весь код; чистые кольца — без vim), тесты.
-# Инструменты — закреплённые сборки из bin/deps.
+# Инструменты — закреплённые сборки из bin/deps. Тесты — дважды: весь быстрый срез под Neovim 0.13.0
+# и e2e, зависящие от версии (setup, экран, стенд друга, живой ввод, грамматика), под 0.12.7 друга.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bin/deps
 export PATH="$PWD/.deps/bin:$PATH"
+# Зерно или полный объём, оставленные в оболочке, не меняют быстрый срез (находка Н8).
+unset MD_CALLOUTS_SEED MD_CALLOUTS_EXAM
 
 stylua --check lua tests
 selene --config selene.toml lua tests
@@ -21,4 +24,10 @@ if [ -z "$(find tests -name 'test_*.lua' -print -quit)" ]; then
   echo "bin/check: тестов пока нет"
   exit 0
 fi
-timeout 900 nvim --headless --noplugin -i NONE -u tests/init.lua -c "lua MiniTest.run()"
+rc=0
+timeout 900 nvim --headless --noplugin -i NONE -u tests/init.lua -c "lua MiniTest.run()" || rc=1
+FRIEND="'tests/e2e/test_setup.lua','tests/e2e/test_screen.lua','tests/e2e/test_stand.lua',"
+FRIEND+="'tests/e2e/test_live.lua','tests/e2e/test_callout_grammar.lua'"
+timeout 900 nvim-friend --headless --noplugin -i NONE -u tests/init.lua \
+  -c "lua MiniTest.run({ collect = { find_files = function() return { $FRIEND } end } })" || rc=1
+exit $rc
