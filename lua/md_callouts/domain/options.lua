@@ -1,6 +1,5 @@
 -- Настройка пользователя как значение домена. Каркас #2.
 local Kinds = require("md_callouts.domain.kinds")
--- ОБХОД: импорт `refusal` — отказ `{ "filetypes" }` строит сама настройка, а в каркасе импорта нет.
 local Refusal = require("md_callouts.domain.refusal")
 
 ---Настройка плагина (#2: «setup задаёт набор видов; неверное — отказ при setup»). Единственное место, где

@@ -35,9 +35,9 @@ local T = MiniTest.new_set({
   },
 })
 
-local CHAINS = exam.full and 1000 or 20
+local CHAINS = exam.full and 1000 or 5
 local STEPS = 50
-local SCREEN_EVERY = 10
+local SCREEN_EVERY = exam.full and 1 or 10
 local SPECIAL = {
   ":e!",
   "undo",

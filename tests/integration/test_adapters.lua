@@ -304,4 +304,39 @@ T["подписка: detach_all — отложенный проход не до�
   eq(child.lua_get("#_G.edits"), 0)
 end
 
+T["подписка: выгруженный буфер заново не подписывается"] = function()
+  local path = child.fn.tempname() .. ".md"
+  vim.fn.writefile({ "a" }, path)
+  child.cmd("edit " .. path)
+  child.lua(WATCH .. [[
+    local buf = vim.api.nvim_get_current_buf()
+    watch.attach(buf, function() end, function() _G.reloads = _G.reloads + 1 end, 1)
+    vim.cmd("enew")
+    vim.cmd("bunload " .. buf)
+    vim.wait(50)
+    _G.reloads_after = { _G.reloads, vim.api.nvim_buf_is_loaded(buf), buf, vim.api.nvim_get_current_buf() }
+  ]])
+  eq(child.lua_get("_G.reloads_after"), { 0, false, 1, 2 })
+end
+
+T["выгрузка буфера: setup ставит BufUnload в своей группе и метки с снимком снимаются"] = function()
+  local path = child.fn.tempname() .. ".md"
+  vim.fn.writefile({ "- ! a" }, path)
+  child.lua([[ require("md_callouts").setup({}) ]])
+  child.cmd("edit " .. path)
+  child.lua("vim.wait(50)")
+  local res = child.lua([[
+    local buf = vim.api.nvim_get_current_buf()
+    local ns = vim.api.nvim_get_namespaces().md_callouts
+    local before = #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+    local hooks = #vim.api.nvim_get_autocmds({ group = "md_callouts", event = "BufUnload" })
+    vim.cmd("enew")
+    vim.cmd("bunload " .. buf)
+    vim.cmd("buffer " .. buf)
+    vim.wait(50)
+    return { before > 0, hooks, #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}) == before }
+  ]])
+  eq(res, { true, 1, true })
+end
+
 return T

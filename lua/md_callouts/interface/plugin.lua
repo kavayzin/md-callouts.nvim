@@ -59,11 +59,18 @@ end
 function H.arm()
   local options, ports = current.options, current.ports
   highlights.define(options.kinds)
+  local group = vim.api.nvim_create_augroup("md_callouts", { clear = true })
   vim.api.nvim_create_autocmd("FileType", {
-    group = vim.api.nvim_create_augroup("md_callouts", { clear = true }),
+    group = group,
     pattern = options.filetypes,
     callback = function(args)
       H.track(args.buf)
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufUnload", {
+    group = group,
+    callback = function(args)
+      paint_buffer.clear(ports, args.buf)
     end,
   })
   provider.start(function(win, buf, row)

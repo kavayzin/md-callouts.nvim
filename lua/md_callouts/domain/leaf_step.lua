@@ -1,5 +1,4 @@
 -- Шаг автомата «лист». Каркас #2.
--- ОБХОД: импорт `leaf` снят — шаг листы не строит (возвращает тот же лист или nil), импорт не использован.
 local cells = require("md_callouts.domain.cells")
 local html = require("md_callouts.domain.html")
 

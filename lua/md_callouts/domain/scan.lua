@@ -3,8 +3,6 @@ local continue = require("md_callouts.domain.continue")
 local starts = require("md_callouts.domain.starts")
 local leaf_step = require("md_callouts.domain.leaf_step")
 local opener = require("md_callouts.domain.opener")
--- ОБХОД: импорт `state` снят — состояние собирают методы значения (`State:with_*`), модуль здесь не нужен;
--- нужен он `snapshot` (`State.initial`), там импорт и добавлен.
 
 local M = {}
 

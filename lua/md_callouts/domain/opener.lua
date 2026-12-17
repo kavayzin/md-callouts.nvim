@@ -1,6 +1,4 @@
 -- Шаг автомата «начало блока». Каркас #2.
--- ОБХОД: импорты `container` и `leaf` — шаг строит новые контейнеры (`Container.quote`, `Container.item`) и
--- листы (`Leaf.paragraph`, `fence`, `code`, `html`), а в каркасе их у `opener` нет (план: шесть импортов).
 local Container = require("md_callouts.domain.container")
 local Leaf = require("md_callouts.domain.leaf")
 local Marker = require("md_callouts.domain.marker")

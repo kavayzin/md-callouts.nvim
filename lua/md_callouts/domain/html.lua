@@ -45,7 +45,7 @@ end
 ---Вид 7 не перебивает абзац (`in_paragraph`); виды 1–6 перебивают.
 ---@param line string
 ---@param col integer  байт первого знака после отступа (с 0); отступ — не больше трёх клеток, проверяет вызывающий
----@param in_paragraph boolean  открыт абзац (не ленивый случай решает вызывающий)
+---@param in_paragraph boolean  открыт абзац, ленивый тоже (как у эталона)
 ---@return integer|nil html_end  номер условия 1–7 (оно же условие конца) или nil — блока нет
 ---@hsl pure
 function M.start(line, col, in_paragraph)

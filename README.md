@@ -18,7 +18,8 @@ bin/check        # инструменты, формат, линтер, тест�
 | Неверный вид нельзя построить: символ — слово без пробела, таба, CR, LF; имя, иконка и тема проверены; отказ — значением | `domain/kind.lua` (`Kind.new`), `domain/symbol.lua` (`Symbol.check`), `domain/refusal.lua` |
 | Текст отказа собирается в одном месте: запись значения — `vim.inspect` | `interface/plugin.lua` (`setup`) |
 | Символ — слово целиком; `\` перед пунктуацией ASCII — запись знака (`\+` — символ `+`) | `domain/symbol.lua` (`Symbol.read`) |
-| Набор видов: семь по умолчанию со связью с темой (`DiagnosticInfo`, `DiagnosticWarn`, `DiagnosticError`, `Comment`, `Identifier`, `String`, `Number`), поля переопределяются, `false` снимает вид | `domain/kinds.lua` (`Kinds.build`), поле `Kind.theme` |
+| Набор видов: семь по умолчанию со связью с темой (`DiagnosticInfo`, `DiagnosticWarn`, `DiagnosticError`, `Comment`, `Identifier`, `String`, `DiagnosticHint`), поля переопределяются, `false` снимает вид | `domain/kinds.lua` (`Kinds.build`), поле `Kind.theme` |
+| Плагин молчит: ни `vim.notify`, ни `echo`; отказ настройки — ошибка вызова `setup` с понятным текстом | `interface/plugin.lua` (`setup`: `error(H.text(refusal), 0)`) |
 | Настройка проверяется в `setup` и становится значениями домена | `domain/options.lua` (`Options.new`), вызов — `interface/plugin.lua` (`setup`) |
 | Пункт — выноска: грамматика CommonMark, не выноски (код, экранирование разметки, нет пробела), один автомат из трёх шагов | `domain/scan.lua` (`scan.line`) → `continue.lua`, `leaf_step.lua`, `opener.lua` (`Marker.read`) |
 | Позиция в строке — байт и столбец в клетках (таб — до кратного 4); частично съеденный таб — не код отступом; счёт клеток один | `domain/cells.lua`; столбец — в ответе `continue.containers` и параметрах `leaf_step.continue`, `opener.open` |
