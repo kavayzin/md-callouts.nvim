@@ -294,10 +294,11 @@ T["выделение и командная строка по умолчанию
   boot()
   local before = grab()
   setup(nil)
-  child.type_keys("1G", "v", "j")
-  check(before, grab(), rows(), only(2), "v, j")
+  -- курсор кончает выделение на строке выноски: снята она одна, начало выделения — с иконкой
+  child.type_keys("3G", "v", "j")
+  check(before, grab(), rows(), only(4), "v, j")
   child.type_keys("<Esc>", ":")
-  check(before, grab(), rows(), only(2), ":")
+  check(before, grab(), rows(), only(4), ":")
   child.type_keys("<Esc>")
 end
 
