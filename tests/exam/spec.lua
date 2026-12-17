@@ -25,8 +25,23 @@ M.sections = {
   ["Lists"] = true,
 }
 
--- Что вставляется: символ вида, он же экранированный, экранированная косая и entity того же знака.
-M.heads = { "! ", "\\! ", "\\\\! ", "&#33; ", "? " }
+-- Что вставляется в позицию k корпуса: символ вида, он же экранированный, экранированная косая перед
+-- ним, он же числовой ссылкой и другой символ. Символ идёт по кругу всех семи видов: каждый вид
+-- встречает каждый раздел спецификации.
+M.symbols = { "!", "?", "&", "~", "@", "$", "%" }
+M.entities = {
+  ["!"] = "&#33;",
+  ["?"] = "&#63;",
+  ["&"] = "&#38;",
+  ["~"] = "&#126;",
+  ["@"] = "&#64;",
+  ["$"] = "&#36;",
+  ["%"] = "&#37;",
+}
+function M.heads(k)
+  local s, o = M.symbols[k % 7 + 1], M.symbols[(k + 3) % 7 + 1]
+  return { s .. " ", "\\" .. s .. " ", "\\\\" .. s .. " ", M.entities[s] .. " ", o .. " " }
+end
 
 local fence = string.rep("`", 32)
 
@@ -62,7 +77,7 @@ end
 
 -- Корпус: варианты примеров из разделов M.sections. Порядок детерминирован — по нему ключ фикстуры.
 function M.corpus(spec_text)
-  local docs = {}
+  local docs, k = {}, 0
   for _, ex in ipairs(M.examples(spec_text)) do
     if M.sections[ex.section] then
       docs[#docs + 1] = { id = ex.number .. ":0", text = ex.markdown }
@@ -71,7 +86,8 @@ function M.corpus(spec_text)
         for c = 0, #line do
           local prev = c == 0 and "" or line:sub(c, c)
           if prev == "" or prev == " " or prev == "\t" then
-            for h, head in ipairs(M.heads) do
+            k = k + 1
+            for h, head in ipairs(M.heads(k)) do
               local copy = vim.list_slice(lines)
               copy[r] = line:sub(1, c) .. head .. line:sub(c + 1)
               docs[#docs + 1] = {

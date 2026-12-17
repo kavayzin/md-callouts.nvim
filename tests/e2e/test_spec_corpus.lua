@@ -1,8 +1,8 @@
 -- Э1. Корпус CommonMark: варианты примеров спецификации 0.31.2 (разделы о пунктах, списках, цитатах,
 -- коде, HTML, экранировании и табах) с символом в каждой позиции после пробела. Выноска есть тогда
 -- и только тогда, когда её видит эталон commonmark.js (фикстура tests/fixtures/spec_callouts.json).
--- Быстрый срез (bin/check): все варианты с выносками и каждый десятый без; полный (bin/exam): все,
--- и фикстура сверяется с эталоном заново.
+-- Быстрый срез (bin/check): все варианты с выносками и каждый десятый без; ответы фикстуры защищены
+-- суммой (tests/exam/test_fixtures.lua). Полный (bin/exam): все, и фикстура сверяется с эталоном заново.
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
 local exam = require("exam.child")
@@ -48,13 +48,9 @@ end
 
 if exam.full then
   T["фикстура совпадает с эталоном, запущенным заново"] = function()
-    local oracle = require("exam.oracle")
-    local lines = vim.tbl_map(function(d)
-      return d.lines
-    end, docs)
-    local got = oracle.callouts(lines, probe.SYMBOLS)
-    for i, d in ipairs(docs) do
-      eq({ d.id, oracle.encode(got[i]) }, { d.id, fixture.callouts[d.id] or {} })
+    local got = corpus.oracle_map(docs)
+    for _, d in ipairs(docs) do
+      eq({ d.id, got[d.id] or {} }, { d.id, fixture.callouts[d.id] or {} })
     end
   end
 end

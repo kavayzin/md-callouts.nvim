@@ -2,9 +2,11 @@
 // автора спецификации), закреплённый в bin/deps. Разбор плагина с ним не связан.
 //
 // Вход — путь к JSON {"symbols": "<знаки видов>", "docs": ["<документ>", ...]}.
-// Выход (stdout) — JSON: для каждого документа список выносок {row, col, sym, last}:
+// Выход (stdout) — JSON: для каждого документа список выносок {row, col, sym, last, from}:
 //   row  — строка маркера (с 0); col — байт символа в строке (с 0); sym — символ;
-//   last — последняя строка текста пункта (абзаца, с которого пункт начинается).
+//   last — последняя строка текста пункта (абзаца, с которого пункт начинается);
+//   from — для строк row+1..last байт, с которого в строке начинается текст абзаца (после
+//          префиксов контейнеров и отступа). В строке маркера текст начинается символом (col).
 //
 // Закон: выноска — пункт, первый блок которого — абзац (или setext-заголовок из него),
 // начатый в строке маркера; первый знак абзаца в исходнике — символ вида, за ним пробел,
@@ -13,16 +15,39 @@
 const fs = require("fs");
 const path = require("path");
 
-const dist = process.env.MD_CALLOUTS_COMMONMARK;
-if (!dist) {
-  process.stderr.write("oracle.js: нет MD_CALLOUTS_COMMONMARK (путь к dist/commonmark.js из bin/deps)\n");
-  process.exit(2);
+function load() {
+  const dist = process.env.MD_CALLOUTS_COMMONMARK;
+  if (!dist) {
+    process.stderr.write("oracle.js: нет MD_CALLOUTS_COMMONMARK (путь к dist/commonmark.js из bin/deps)\n");
+    process.exit(2);
+  }
+  return require(path.resolve(dist));
 }
-const commonmark = require(path.resolve(dist));
+const commonmark = load();
+
+// Байт первого непробельного знака строки не левее offset (знаки JS — UTF-16).
+function textStart(line, offset) {
+  let i = offset;
+  while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+  return Buffer.byteLength(line.slice(0, i));
+}
 
 function callouts(doc, symbols) {
   const lines = doc.split("\n");
   const parser = new commonmark.Parser();
+  // Строки текста каждого абзаца: commonmark.js кладёт строку в абзац через addLine, offset —
+  // место после префиксов контейнеров. Ключ — строка и столбец начала абзаца (setext-заголовок
+  // из абзаца наследует его sourcepos).
+  const rows = new Map();
+  const addLine = parser.addLine;
+  parser.addLine = function () {
+    if (this.tip.type === "paragraph") {
+      const key = this.tip.sourcepos[0][0] + ":" + this.tip.sourcepos[0][1];
+      if (!rows.has(key)) rows.set(key, []);
+      rows.get(key).push([this.lineNumber - 1, textStart(this.currentLine, this.offset)]);
+    }
+    return addLine.call(this);
+  };
   const root = parser.parse(doc);
   const out = [];
   const walker = root.walker();
@@ -46,10 +71,20 @@ function callouts(doc, symbols) {
     if (!(next === undefined || next === " " || next === "\t")) continue;
     let last = first.sourcepos[1][0] - 1;
     if (first.type === "heading") last -= 1; // строка подчёркивания setext — не текст
-    out.push({ row, col: Buffer.byteLength(line.slice(0, i)), sym, last });
+    const col = Buffer.byteLength(line.slice(0, i));
+    const text = rows.get(first.sourcepos[0][0] + ":" + first.sourcepos[0][1]) || [];
+    // Самопроверка обёртки: строки абзаца — ровно row..last, первая начинается символом.
+    if (text.length !== last - row + 1 || text.some((t, k) => t[0] !== row + k) || text[0][1] !== col) {
+      throw new Error(`oracle.js: строки абзаца не сошлись с sourcepos: ${JSON.stringify({ row, last, col, text })}`);
+    }
+    out.push({ row, col, sym, last, from: text.slice(1).map((t) => t[1]) });
   }
   return out;
 }
 
-const input = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-process.stdout.write(JSON.stringify(input.docs.map((d) => callouts(d, input.symbols))));
+module.exports = { callouts };
+
+if (require.main === module) {
+  const input = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  process.stdout.write(JSON.stringify(input.docs.map((d) => callouts(d, input.symbols))));
+}

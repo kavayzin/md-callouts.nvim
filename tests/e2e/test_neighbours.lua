@@ -1,7 +1,8 @@
--- Э5 и критерий 4. Соседи: раскраска трогает только свой namespace. Чужие метки на тех же строках,
--- conceallevel, concealcursor и чужие группы подсветки после нашей раскраски, перерисовки, правки,
--- выключения и включения — прежние. Настоящие render-markdown.nvim и markview.nvim (закреплены
--- в bin/deps) — в обоих порядках загрузки.
+-- Э5 и критерий 4. Соседи: раскраска трогает только свой namespace. Каждый сценарий идёт дважды —
+-- контрольный прогон без нашего плагина и прогон с ним — и на каждом шаге (открытие, правка, disable,
+-- enable) чужое (метки всех других namespace, conceallevel, concealcursor, группы соседа) обязано
+-- совпасть с контролем. Контроль доказывает, что сосед действительно рисует. Настоящие
+-- render-markdown.nvim и markview.nvim (закреплены в bin/deps) — во всех порядках загрузки.
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
 local child = require("exam.child").new()
@@ -66,52 +67,103 @@ local HELPERS = [[
       last = s
       if stable >= 3 then return end
     end
-    error("чужие метки не успокоились за 3 с")
+    error("чужие метки не успокоились за 3 с (задержка соседа, не наша)")
   end
   _G.nb = { others = others, ours = ours, settle = settle }
 ]]
 
+-- Задержка перерисовки соседа (render-markdown — 100 мс, markview — 150 мс по умолчанию) — 0: иначе
+-- снимок «чужое успокоилось» снимается до их отложенной перерисовки (опыт research #2: контроль
+-- и прогон с нами расходятся на метке соседа в правленой строке).
+local NEIGHBOUR_OPTS = {
+  ["render-markdown"] = { debounce = 0 },
+  markview = { preview = { debounce = 0 } },
+}
+
 local function load_neighbour(name)
   child.lua(
     [[
-    local root, name = vim.fn.getcwd(), ...
+    local root, name, opts = vim.fn.getcwd(), ...
     vim.opt.rtp:prepend(root .. "/.deps/" .. name .. ".nvim")
     vim.cmd("runtime! plugin/" .. name .. ".lua")
-    require(name).setup({})
+    require(name).setup(opts)
   ]],
-    { name }
+    { name, NEIGHBOUR_OPTS[name] }
   )
 end
 
-local function our_setup()
-  child.setup({ kinds = { ["!"] = { name = "Bang", icon = "✓" } } })
+-- Шаги сценария. ours = false — контроль: наш плагин не грузится, его шаги пропускаются.
+local function open_buffer()
+  child.api.nvim_buf_set_lines(0, 0, -1, false, LINES)
+  child.bo.filetype = "markdown"
 end
 
-local function scenario(prefix)
+local function edit()
+  -- обычный пункт становится выноской, выше вставлены две строки (сдвиг чужих меток)
+  child.api.nvim_buf_set_lines(0, 3, 4, false, { "- % теперь выноска" })
+  child.api.nvim_buf_set_lines(0, 2, 2, false, { "- ? новая выноска", "текст" })
+end
+
+-- Прогон: order — список шагов загрузки; ответ — снимки чужого и число наших меток по шагам.
+local function run(ours, order, prefix, prepare)
+  child.boot(24, 80)
+  if prepare then
+    prepare()
+  end
+  for _, step in ipairs(order) do
+    if step == "ours" then
+      if ours then
+        child.setup({ kinds = { ["!"] = { name = "Bang", icon = "✓" } } })
+      end
+    elseif step == "buffer" then
+      open_buffer()
+    else
+      load_neighbour(step)
+    end
+  end
   child.lua(HELPERS)
-  child.lua("nb.settle(...)", { prefix })
-  local before = child.lua("return nb.others(...)", { prefix })
-  eq(child.lua("return nb.ours()") > 0, true)
-  local screen = child.lua([[
-    local p = vim.fn.screenpos(0, 3, 3)
-    local s = {}
-    for c = 1, vim.o.columns do s[c] = vim.fn.screenstring(p.row, c) end
-    return table.concat(s)
-  ]])
-  eq(
-    { icon_seen = screen:find("✓", 1, true) ~= nil, screen = screen },
-    { icon_seen = true, screen = screen }
-  )
+  local snaps, counts = {}, {}
+  local function snap(name)
+    child.lua("nb.settle(...)", { prefix })
+    snaps[#snaps + 1] = { step = name, others = child.lua("return nb.others(...)", { prefix }) }
+    counts[#counts + 1] = child.lua("return nb.ours()")
+  end
+  snap("открытие")
+  edit()
+  snap("правка")
+  if ours then
+    child.lua([[require("md_callouts").disable()]])
+  end
+  snap("disable")
+  if ours then
+    child.lua([[require("md_callouts").enable()]])
+  end
+  snap("enable")
+  return snaps, counts
+end
 
-  child.lua([[require("md_callouts").disable()]])
-  child.lua("nb.settle(...)", { prefix })
-  eq(child.lua("return nb.ours()"), 0)
-  eq(child.lua("return nb.others(...)", { prefix }), before)
+-- Контроль зависит только от порядка шагов без нашего плагина: одинаковые не гоняются дважды.
+local controls = {}
 
-  child.lua([[require("md_callouts").enable()]])
-  child.lua("nb.settle(...)", { prefix })
-  eq(child.lua("return nb.ours()") > 0, true)
-  eq(child.lua("return nb.others(...)", { prefix }), before)
+local function scenario(order, prefix, prepare)
+  local key = table.concat(
+    vim.tbl_filter(function(step)
+      return step ~= "ours"
+    end, order),
+    " "
+  ) .. " " .. prefix
+  controls[key] = controls[key] or run(false, order, prefix, prepare)
+  local control = controls[key]
+  for _, s in ipairs(control) do
+    -- сосед рисует: иначе сравнение с контролем ничего не проверяет
+    eq(
+      { step = s.step, neighbour_marks = #s.others.marks > 0 },
+      { step = s.step, neighbour_marks = true }
+    )
+  end
+  local got, counts = run(true, order, prefix, prepare)
+  eq(got, control)
+  eq({ counts[1] > 0, counts[2] > 0, counts[3], counts[4] > 0 }, { true, true, 0, true })
 end
 
 local NEIGHBOURS = {
@@ -121,63 +173,32 @@ local NEIGHBOURS = {
 
 for _, nb in ipairs(NEIGHBOURS) do
   T[nb[1] .. ": сначала сосед, потом наш"] = function()
-    child.boot(24, 80)
-    load_neighbour(nb[1])
-    our_setup()
-    child.api.nvim_buf_set_lines(0, 0, -1, false, LINES)
-    child.bo.filetype = "markdown"
-    scenario(nb[2])
+    scenario({ nb[1], "ours", "buffer" }, nb[2])
   end
   T[nb[1] .. ": сначала наш, потом сосед"] = function()
-    child.boot(24, 80)
-    our_setup()
-    load_neighbour(nb[1])
-    child.api.nvim_buf_set_lines(0, 0, -1, false, LINES)
-    child.bo.filetype = "markdown"
-    scenario(nb[2])
+    scenario({ "ours", nb[1], "buffer" }, nb[2])
   end
   T[nb[1] .. ": буфер открыт до обоих, наш грузится последним"] = function()
-    child.boot(24, 80)
-    child.api.nvim_buf_set_lines(0, 0, -1, false, LINES)
-    child.bo.filetype = "markdown"
-    load_neighbour(nb[1])
-    our_setup()
-    scenario(nb[2])
+    scenario({ "buffer", nb[1], "ours" }, nb[2])
   end
 end
 
 T["чужие метки на строках выносок, опции окна и чужие группы целы после раскраски и правок"] = function()
-  child.boot(24, 80)
-  child.api.nvim_buf_set_lines(0, 0, -1, false, LINES)
-  child.bo.filetype = "markdown"
-  child.lua([[
-    vim.wo.conceallevel, vim.wo.concealcursor = 2, "n"
-    vim.api.nvim_set_hl(0, "OtherGroup", { fg = 0xabcdef, bold = true })
-    local ns = vim.api.nvim_create_namespace("other_plugin")
-    for _, row in ipairs({ 2, 4, 5 }) do
-      vim.api.nvim_buf_set_extmark(0, ns, row, 0, { end_row = row + 1, hl_group = "OtherGroup", hl_eol = true })
-      vim.api.nvim_buf_set_extmark(0, ns, row, 0, { virt_text = { { "*", "OtherGroup" } }, virt_text_pos = "overlay" })
-      vim.api.nvim_buf_set_extmark(0, ns, row, 2, { virt_text = { { "[x]", "OtherGroup" } }, virt_text_pos = "inline" })
-      vim.api.nvim_buf_set_extmark(0, ns, row, 0, { sign_text = "O", conceal = "" , end_col = 1 })
-    end
-  ]])
-  child.lua(HELPERS)
-  local before = child.lua("return nb.others('Other')")
-  our_setup()
-  child.lua("nb.settle('Other')")
-  eq(child.lua("return nb.ours()") > 0, true)
-  eq(child.lua("return nb.others('Other')"), before)
-  -- правка строки выноски: наша раскраска обновляется, чужие метки не тронуты нами
-  child.api.nvim_buf_set_lines(0, 3, 4, false, { "- % теперь выноска" })
-  child.lua("nb.settle('Other')")
-  local after_edit = child.lua("return nb.others('Other')")
-  child.lua([[require("md_callouts").disable()]])
-  child.lua("nb.settle('Other')")
-  eq(child.lua("return nb.others('Other')"), after_edit)
-  eq(child.lua("return nb.ours()"), 0)
-  child.lua([[require("md_callouts").enable()]])
-  child.lua("nb.settle('Other')")
-  eq(child.lua("return nb.others('Other')"), after_edit)
+  scenario({ "buffer", "ours" }, "Other", function()
+    child.lua([[
+      vim.api.nvim_create_autocmd("FileType", { pattern = "markdown", callback = function(ev)
+        vim.wo.conceallevel, vim.wo.concealcursor = 2, "n"
+        vim.api.nvim_set_hl(0, "OtherGroup", { fg = 0xabcdef, bold = true })
+        local ns = vim.api.nvim_create_namespace("other_plugin")
+        for _, row in ipairs({ 2, 4, 5 }) do
+          vim.api.nvim_buf_set_extmark(ev.buf, ns, row, 0, { end_row = row + 1, hl_group = "OtherGroup", hl_eol = true })
+          vim.api.nvim_buf_set_extmark(ev.buf, ns, row, 0, { virt_text = { { "*", "OtherGroup" } }, virt_text_pos = "overlay" })
+          vim.api.nvim_buf_set_extmark(ev.buf, ns, row, 2, { virt_text = { { "[x]", "OtherGroup" } }, virt_text_pos = "inline" })
+          vim.api.nvim_buf_set_extmark(ev.buf, ns, row, 0, { sign_text = "O", conceal = "", end_col = 1 })
+        end
+      end })
+    ]])
+  end)
   eq(child.lua("return { vim.wo.conceallevel, vim.wo.concealcursor }"), { 2, "n" })
 end
 

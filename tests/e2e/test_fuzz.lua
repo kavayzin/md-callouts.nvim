@@ -74,9 +74,15 @@ else
     end
     run(seeds, function(part)
       return vim.tbl_map(function(s)
-        return probe.decode(fixture.callouts[tostring(s)])
+        return probe.decode(fixture.callouts[corpus.fuzz_doc(s).id])
       end, part)
     end)
+  end
+end
+
+if exam.full and not single then
+  T["фикстура быстрого среза совпадает с эталоном, запущенным заново"] = function()
+    MiniTest.expect.equality(corpus.oracle_map(corpus.fuzz_docs(fixture.seeds)), fixture.callouts)
   end
 end
 

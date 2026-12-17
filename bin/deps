@@ -23,11 +23,36 @@ fetch() {
   local out="$D/dl/$1"
   if echo "$3  $out" | sha256sum -c --status 2>/dev/null; then return; fi
   curl -fsSL --retry 3 -o "$out.part" "$2"
-  if ! echo "$3  $out.part" | sha256sum -c --status; then
-    echo "bin/deps: sha256 не сошлась: $2" >&2
+  verify "$1" "$3" "$2"
+}
+
+# verify <файл> <sha256> <откуда> — сверить .part с закреплённой суммой и положить на место.
+verify() {
+  local out="$D/dl/$1"
+  if ! echo "$2  $out.part" | sha256sum -c --status; then
+    echo "bin/deps: sha256 не сошлась: $3" >&2
     exit 1
   fi
   mv "$out.part" "$out"
+}
+
+# fetch_tag <файл> <владелец/репозиторий> <тег> <префикс> <sha256> — архив тега GitHub.
+# Запасной путь, если архив отказан (облачный прокси отдаёт 403 на /archive/refs/tags): тот же архив
+# собирается из git — git archive с префиксом GitHub и gzip -n дают побайтно тот же файл; сумма та же.
+fetch_tag() {
+  local out="$D/dl/$1"
+  if echo "$5  $out" | sha256sum -c --status 2>/dev/null; then return; fi
+  if curl -fsSL --retry 3 -o "$out.part" "https://github.com/$2/archive/refs/tags/$3.tar.gz"; then
+    verify "$1" "$5" "github.com/$2 $3 (архив)"
+    return
+  fi
+  echo "bin/deps: архив $2 $3 отказан — собираю из git" >&2
+  local tmp
+  tmp=$(mktemp -d "$D/tmp.XXXXXX")
+  git -c advice.detachedHead=false clone -q --depth 1 --branch "$3" "https://github.com/$2.git" "$tmp/repo"
+  git -C "$tmp/repo" archive --format=tar --prefix="$4/" "$3" | gzip -n >"$out.part"
+  rm -rf "$tmp"
+  verify "$1" "$5" "github.com/$2 $3 (git archive)"
 }
 
 # unpack <каталог> <команда распаковки в $tmp> — распаковать один раз, целиком или никак.
@@ -45,8 +70,7 @@ fetch "nvim-$NVIM.tar.gz" \
 unpack "nvim-$NVIM" "tar xzf ../dl/nvim-$NVIM.tar.gz --strip-components=1"
 ln -sfn "../nvim-$NVIM/bin/nvim" "$D/bin/nvim"
 
-fetch "mini.test-$MINI_TEST.tar.gz" \
-  "https://github.com/nvim-mini/mini.test/archive/refs/tags/$MINI_TEST.tar.gz" \
+fetch_tag "mini.test-$MINI_TEST.tar.gz" nvim-mini/mini.test "$MINI_TEST" "mini.test-${MINI_TEST#v}" \
   67557aee7860bd6978db8e38ce77d2edad0f3d1001e9cda3a19f46bf8a72d74c
 unpack "mini.test-$MINI_TEST" "tar xzf ../dl/mini.test-$MINI_TEST.tar.gz --strip-components=1"
 ln -sfn "mini.test-$MINI_TEST" "$D/mini.test"
@@ -65,8 +89,7 @@ ln -sfn "../selene-$SELENE/selene" "$D/bin/selene"
 
 # Экзамен #2. Корпус Э1 — spec.txt; эталон Э1/Э2 — dist/commonmark.js (запускает node, см. bin/exam);
 # соседи Э5 — настоящие плагины markdown, грузятся в дочерний Neovim тестов.
-fetch "commonmark-spec-$CM_SPEC.tar.gz" \
-  "https://github.com/commonmark/commonmark-spec/archive/refs/tags/$CM_SPEC.tar.gz" \
+fetch_tag "commonmark-spec-$CM_SPEC.tar.gz" commonmark/commonmark-spec "$CM_SPEC" "commonmark-spec-$CM_SPEC" \
   33b3b9d141e25f294d23b3962d310880a74a6b3aad3d61895e65bb2390d799d0
 unpack "commonmark-spec-$CM_SPEC" "tar xzf ../dl/commonmark-spec-$CM_SPEC.tar.gz --strip-components=1"
 ln -sfn "commonmark-spec-$CM_SPEC" "$D/commonmark-spec"
@@ -77,15 +100,14 @@ fetch "commonmark.js-$COMMONMARK_JS.tgz" \
 unpack "commonmark.js-$COMMONMARK_JS" "tar xzf ../dl/commonmark.js-$COMMONMARK_JS.tgz --strip-components=1"
 ln -sfn "commonmark.js-$COMMONMARK_JS" "$D/commonmark.js"
 
-fetch "render-markdown.nvim-$RENDER_MARKDOWN.tar.gz" \
-  "https://github.com/MeanderingProgrammer/render-markdown.nvim/archive/refs/tags/$RENDER_MARKDOWN.tar.gz" \
+fetch_tag "render-markdown.nvim-$RENDER_MARKDOWN.tar.gz" MeanderingProgrammer/render-markdown.nvim \
+  "$RENDER_MARKDOWN" "render-markdown.nvim-${RENDER_MARKDOWN#v}" \
   b842e64a070958c63108a736e729e4b2884eaee839cdece481892fd94e9b2727
 unpack "render-markdown.nvim-$RENDER_MARKDOWN" \
   "tar xzf ../dl/render-markdown.nvim-$RENDER_MARKDOWN.tar.gz --strip-components=1"
 ln -sfn "render-markdown.nvim-$RENDER_MARKDOWN" "$D/render-markdown.nvim"
 
-fetch "markview.nvim-$MARKVIEW.tar.gz" \
-  "https://github.com/OXY2DEV/markview.nvim/archive/refs/tags/$MARKVIEW.tar.gz" \
+fetch_tag "markview.nvim-$MARKVIEW.tar.gz" OXY2DEV/markview.nvim "$MARKVIEW" "markview.nvim-${MARKVIEW#v}" \
   7eb8298c758bfe5a3af30e53971e1be6a3d9fd661429d1ccc2a293ba78057a6a
 unpack "markview.nvim-$MARKVIEW" "tar xzf ../dl/markview.nvim-$MARKVIEW.tar.gz --strip-components=1"
 ln -sfn "markview.nvim-$MARKVIEW" "$D/markview.nvim"

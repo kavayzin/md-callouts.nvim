@@ -1,5 +1,8 @@
--- Корпуса экзамена с ожиданием из фикстур: Э1 (варианты примеров спецификации) и Э2 (случайные
--- документы по зерну). Фикстуры пишет эталон (bin/exam fixtures), полный экзамен сверяет их с ним.
+-- Корпуса экзамена с ожиданием из фикстур: примеры грамматики (tests/exam/cases.lua), Э1 (варианты
+-- примеров спецификации) и Э2 (случайные документы по зерну). Фикстуры пишет эталон
+-- (bin/exam fixtures), полный экзамен сверяет их с ним заново.
+-- Фикстура хранит отпечаток своих документов (fingerprint) и сумму своих ответов (digest): правка
+-- корпуса, генератора или ответов мимо эталона видна быстрому срезу (tests/exam/test_fixtures.lua).
 local gen = require("exam.gen")
 local spec = require("exam.spec")
 
@@ -7,6 +10,7 @@ local M = {}
 
 local root = vim.fn.getcwd()
 M.spec_path = root .. "/.deps/commonmark-spec/spec.txt"
+M.cases_fixture = root .. "/tests/fixtures/cases_callouts.json"
 M.spec_fixture = root .. "/tests/fixtures/spec_callouts.json"
 M.fuzz_fixture = root .. "/tests/fixtures/fuzz_callouts.json"
 -- Зёрна быстрого среза Э2 (bin/check); полный экзамен берёт 1..100000.
@@ -17,6 +21,15 @@ local function read(path)
   local s = f:read("*a")
   f:close()
   return s
+end
+
+-- Примеры грамматики: { {id, lines, rows, what} }; id — номер примера.
+function M.case_docs()
+  local out = {}
+  for i, c in ipairs(require("exam.cases")) do
+    out[i] = { id = tostring(i), lines = c[1], rows = c[2], what = c[3] }
+  end
+  return out
 end
 
 -- Э1: { {id, lines} } по порядку корпуса.
@@ -33,58 +46,75 @@ function M.fuzz_doc(seed)
   return { id = "зерно " .. seed, seed = seed, lines = gen.doc(seed) }
 end
 
--- Отпечаток документов зёрен 1..n: генератор не должен меняться молча под фикстурой.
-function M.fingerprint(n)
-  local parts = {}
+function M.fuzz_docs(n)
+  local out = {}
   for s = 1, n do
-    parts[s] = table.concat(gen.doc(s), "\n")
+    out[s] = M.fuzz_doc(s)
+  end
+  return out
+end
+
+-- Отпечаток документов: сменился корпус или генератор — фикстура описывает не их.
+function M.fingerprint(docs)
+  local parts = {}
+  for i, d in ipairs(docs) do
+    parts[i] = d.id .. "\1" .. table.concat(d.lines, "\n")
   end
   return vim.fn.sha256(table.concat(parts, "\0"))
+end
+
+-- Сумма ответов фикстуры (id → записи выносок) в порядке id.
+function M.digest(map)
+  local keys = vim.tbl_keys(map)
+  table.sort(keys)
+  local parts = {}
+  for i, k in ipairs(keys) do
+    parts[i] = k .. "=" .. table.concat(map[k], ";")
+  end
+  return vim.fn.sha256(table.concat(parts, "\n"))
 end
 
 function M.load(path)
   return vim.json.decode(read(path))
 end
 
--- Пересобрать обе фикстуры эталоном (bin/exam fixtures).
-function M.write_fixtures()
+-- Ответы эталона для документов: id → записи (только документы с выносками).
+function M.oracle_map(docs)
   local oracle = require("exam.oracle")
-  local symbols = require("exam.probe").SYMBOLS
-  local function save(path, value)
+  local map = vim.empty_dict()
+  for from = 1, #docs, 10000 do
+    local part = vim.list_slice(docs, from, from + 9999)
+    local got = oracle.callouts(
+      vim.tbl_map(function(d)
+        return d.lines
+      end, part),
+      require("exam.probe").SYMBOLS
+    )
+    for i, d in ipairs(part) do
+      if #got[i] > 0 then
+        map[d.id] = oracle.encode(got[i])
+      end
+    end
+  end
+  return map
+end
+
+-- Пересобрать фикстуры эталоном (bin/exam fixtures).
+function M.write_fixtures()
+  local function save(path, docs, extra)
+    local map = M.oracle_map(docs)
+    local value = { fingerprint = M.fingerprint(docs), digest = M.digest(map), callouts = map }
+    for k, v in pairs(extra or {}) do
+      value[k] = v
+    end
     local f = assert(io.open(path, "w"))
     f:write(vim.json.encode(value))
     f:write("\n")
     f:close()
   end
-  local docs = M.spec_docs()
-  local lines = {}
-  for i, d in ipairs(docs) do
-    lines[i] = d.lines
-  end
-  local got = oracle.callouts(lines, symbols)
-  local spec_map = vim.empty_dict()
-  for i, d in ipairs(docs) do
-    if #got[i] > 0 then
-      spec_map[d.id] = oracle.encode(got[i])
-    end
-  end
-  save(M.spec_fixture, { corpus = #docs, callouts = spec_map })
-
-  local fuzz = {}
-  for s = 1, M.FAST_SEEDS do
-    fuzz[s] = gen.doc(s)
-  end
-  got = oracle.callouts(fuzz, symbols)
-  local fuzz_map = vim.empty_dict()
-  for s = 1, M.FAST_SEEDS do
-    if #got[s] > 0 then
-      fuzz_map[tostring(s)] = oracle.encode(got[s])
-    end
-  end
-  save(
-    M.fuzz_fixture,
-    { seeds = M.FAST_SEEDS, fingerprint = M.fingerprint(M.FAST_SEEDS), callouts = fuzz_map }
-  )
+  save(M.cases_fixture, M.case_docs())
+  save(M.spec_fixture, M.spec_docs())
+  save(M.fuzz_fixture, M.fuzz_docs(M.FAST_SEEDS), { seeds = M.FAST_SEEDS })
 end
 
 return M

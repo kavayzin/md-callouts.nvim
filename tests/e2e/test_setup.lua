@@ -53,20 +53,54 @@ local function open(lines, ft)
 end
 
 local DEFAULT = { "- & a", "- ? b", "- ! c", "- ~ d", "- @ e", "- $ f", "- % g" }
+-- Виды по умолчанию — как list-callouts Obsidian (решение оркестратора 3 по research #2).
+local DEFAULT_GROUPS = {
+  "MdCalloutNote",
+  "MdCalloutQuestion",
+  "MdCalloutImportant",
+  "MdCalloutMisc",
+  "MdCalloutPerson",
+  "MdCalloutMoney",
+  "MdCalloutPercent",
+}
 
-T["без настроек раскрашены семь видов по умолчанию, у каждого своя группа"] = function()
+T["без настроек раскрашены семь видов по умолчанию: & Note, ? Question, ! Important, ~ Misc, @ Person, $ Money, % Percent"] = function()
   open(DEFAULT)
   child.lua([[require("md_callouts").setup()]])
   eq(icon_rows(), { 0, 1, 2, 3, 4, 5, 6 })
-  local groups = {}
+  local icon_group, color_group = {}, {}
   for _, m in ipairs(marks()) do
-    expect.no_equality(m[2]:match("^MdCallout%u%w*$"), nil)
     if m[3] ~= "" then
-      groups[m[2]] = true
+      icon_group[m[1] + 1] = m[2]
       expect.no_equality(child.fn.strdisplaywidth(m[3]:gsub("^%s+", "")), 0)
+    else
+      color_group[m[1] + 1] = m[2]
     end
   end
-  eq(vim.tbl_count(groups), 7)
+  eq(icon_group, DEFAULT_GROUPS)
+  eq(color_group, DEFAULT_GROUPS)
+end
+
+T["группы видов по умолчанию связаны с группами темы и не затирают заданные темой"] = function()
+  child.api.nvim_set_hl(0, "MdCalloutImportant", { fg = 0x123456 })
+  open(DEFAULT)
+  child.lua([[require("md_callouts").setup()]])
+  eq(child.api.nvim_get_hl(0, { name = "MdCalloutImportant" }).fg, 0x123456)
+  for _, g in ipairs(DEFAULT_GROUPS) do
+    if g ~= "MdCalloutImportant" then
+      local link = child.api.nvim_get_hl(0, { name = g }).link
+      eq({ g, type(link) }, { g, "string" })
+      expect.no_equality(next(child.api.nvim_get_hl(0, { name = link, link = false })), nil)
+    end
+  end
+end
+
+T["буква и цифра — символы своего вида: CommonMark читает их текстом"] = function()
+  open({ "- a x", "- 7 y", "- ab z" })
+  child.lua([[require("md_callouts").setup({
+    kinds = { a = { name = "Alpha", icon = "A" }, ["7"] = { name = "Seven", icon = "7" } },
+  })]])
+  eq(icon_rows(), { 0, 1 })
 end
 
 T["свой вид задаёт символ, имя группы и иконку; новый символ становится выноской"] = function()
@@ -215,7 +249,9 @@ T["disable снимает все свои метки и перестаёт сл�
   child.lua([[require("md_callouts").disable()]])
   eq(marks(), {})
   child.api.nvim_buf_set_lines(0, 1, 1, false, { "- ? b" })
-  child.lua([[vim.wait(50)]])
+  -- К5: правка после disable не раскрашивается и через задержку сходимости (ждёт родитель: дочерний
+  -- Neovim тем временем простаивает в своём цикле и выполняет отложенное)
+  vim.uv.sleep(require("exam.probe").SETTLE_MS)
   eq(marks(), {})
   child.lua([[require("md_callouts").enable()]])
   eq(icon_rows(), { 0, 1 })

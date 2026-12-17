@@ -53,17 +53,25 @@ local T = MiniTest.new_set({
           end
           return true
         end
-        -- Документ в цитате («> » перед каждой строкой) — те же выноски, символ на 2 байта правее.
+        -- Документ во вложенной цитате («> > » перед каждой строкой, табы как есть) — те же выноски,
+        -- иконка и цвет на 4 байта правее. Префикс в 4 колонки сохраняет шаги табов CommonMark
+        -- (опыт research: эталон, 0 нарушений на 20 000 документах, 18 254 из них с табами).
         _G.quote = function(lines)
-          local plain = vim.tbl_map(function(l) return (l:gsub("\t", "    ")) end, lines)
           local want = {}
-          for _, s in ipairs(probe.render(plain)) do
+          for _, s in ipairs(probe.render(lines)) do
             local row, col, sym = s:match("^I:(%d+):(%d+):(.*)$")
-            want[#want + 1] = row and ("I:%d:%d:%s"):format(row, col + 2, sym) or s
+            local crow, from, to, csym = s:match("^C:(%d+):(%d+):(%d+):(.*)$")
+            if row then
+              want[#want + 1] = ("I:%d:%d:%s"):format(row, col + 4, sym)
+            elseif crow then
+              want[#want + 1] = ("C:%d:%d:%d:%s"):format(crow, from + 4, to + 4, csym)
+            else
+              want[#want + 1] = s
+            end
           end
           table.sort(want)
-          local got = probe.render(vim.tbl_map(function(l) return "> " .. l end, plain))
-          if not probe.same(got, want) then return false, "в цитате\n" .. probe.diff(got, want) end
+          local got = probe.render(vim.tbl_map(function(l) return "> > " .. l end, lines))
+          if not probe.same(got, want) then return false, "во вложенной цитате\n" .. probe.diff(got, want) end
           return true
         end
         -- Документ внутри блока кода (забор длиннее любого в документе) — ни одной выноски.
@@ -104,7 +112,10 @@ for _, law in ipairs({
     "escape",
     "экранированный символ — не выноска, соседние выноски не меняются",
   },
-  { "quote", "документ в цитате сохраняет выноски" },
+  {
+    "quote",
+    "документ во вложенной цитате сохраняет выноски, табы как есть",
+  },
   {
     "fenced",
     "документ внутри блока кода не содержит выносок",

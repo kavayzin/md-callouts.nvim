@@ -1,9 +1,13 @@
--- Грамматика выноски (#2, критерии 1 и 2): примеры «выноска / не выноска», каждый сверен с эталоном
--- CommonMark (tests/exam/cases.lua). Видны только строки иконок и метки вне договора.
+-- Грамматика выноски (#2, критерии 1 и 2): примеры «выноска / не выноска» (tests/exam/cases.lua).
+-- Строки выносок примера — ожидание человека; иконки, цвет в байтах и метки вне договора — ответ
+-- эталона CommonMark из фикстуры (tests/fixtures/cases_callouts.json). Полный экзамен сверяет
+-- фикстуру и ожидание человека с эталоном, запущенным заново.
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
-local child = require("exam.child").new()
-local cases = require("exam.cases")
+local exam = require("exam.child")
+local corpus = require("exam.corpus")
+local probe = require("exam.probe")
+local child = exam.new()
 
 local T = MiniTest.new_set({
   hooks = {
@@ -13,6 +17,8 @@ local T = MiniTest.new_set({
     post_once = child.stop,
   },
 })
+
+local fixture = corpus.load(corpus.cases_fixture)
 
 local function icon_rows(projection)
   local rows = {}
@@ -27,10 +33,25 @@ local function icon_rows(projection)
   return rows
 end
 
-for _, c in ipairs(cases) do
-  T[c[3] .. ": " .. table.concat(c[1], "⏎")] = function()
+for _, c in ipairs(corpus.case_docs()) do
+  T[c.what .. ": " .. table.concat(c.lines, "⏎")] = function()
     child.ensure_setup()
-    eq(icon_rows(child.probe("render", c[1])), c[2])
+    local got = child.probe("render", c.lines)
+    eq(icon_rows(got), c.rows)
+    eq(got, probe.expected(probe.decode(fixture.callouts[c.id]), c.lines))
+  end
+end
+
+if exam.full then
+  T["фикстура и строки выносок примеров совпадают с эталоном, запущенным заново"] = function()
+    local docs = corpus.case_docs()
+    eq(corpus.oracle_map(docs), fixture.callouts)
+    for _, c in ipairs(docs) do
+      eq(
+        { c.what, icon_rows(probe.expected(probe.decode(fixture.callouts[c.id]), c.lines)) },
+        { c.what, c.rows }
+      )
+    end
   end
 end
 

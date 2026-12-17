@@ -4,8 +4,9 @@
 #   bin/exam                  полный экзамен
 #   bin/exam <часть>          одна часть: setup grammar corpus fuzz laws edits screen neighbours load live
 #   bin/exam mutants [N]      Э7: N мутантов домена (без N — все); каждый обязан уронить быстрый срез
+#   bin/exam mutants list     Э7: перечислить мутантов (ключи — для tests/exam/mutants_equivalent.txt)
 #   bin/exam fixtures         пересобрать фикстуры эталоном (после правки генератора или корпуса)
-#   MD_CALLOUTS_SEED=<зерно>  повторить одно зерно в fuzz и edits
+#   MD_CALLOUTS_SEED=<зерно>  повторить одно зерно в fuzz и edits; выборка мутантов
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bin/deps
