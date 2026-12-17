@@ -1,7 +1,14 @@
---# selene: allow(unused_variable)
 -- Знаки начала блока. Каркас #2.
 
+local cells = require("md_callouts.domain.cells")
+
 local M = {}
+
+-- Знаки, с которых может начаться блок: `>` `-` `+` `*` `_` `=` `#` `~` `` ` `` `<` и цифры.
+local SPECIAL = {}
+for b in string.gmatch(">-+*_=#~`<0123456789", ".") do
+  SPECIAL[string.byte(b)] = true
+end
 
 ---Единственное место знаков, с которых может начаться блок: первый непробельный знак из `>` `-` `+` `*` `_` `=`
 ---`#` `~` `` ` `` `<` или цифра, либо отступ не меньше 4 клеток (код отступом). Ответ — «может»: ложное «может»
@@ -14,7 +21,12 @@ local M = {}
 ---@return boolean
 ---@hsl pure
 function M.can_open(line, col, column)
-  return error("не сделано: шаг 2", 0)
+  local at, _, indent = cells.first_nonblank(line, col, column)
+  local b = string.byte(line, at + 1)
+  if b == nil then
+    return false
+  end
+  return indent >= 4 or SPECIAL[b] == true
 end
 
 return M

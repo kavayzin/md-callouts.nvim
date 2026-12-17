@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Отказ как значение: что в настройке неверно. Каркас #2.
 
 ---Отказ построить значение домена (CLAUDE.md: «отказ — значением»). Единственное место, где домен говорит, что
@@ -18,7 +17,7 @@ Refusal.__index = Refusal
 ---@param reason string
 ---@return md_callouts.Refusal
 function Refusal.new(path, value, reason)
-  error("не сделано: шаг 1", 0)
+  return setmetatable({ path = path, value = value, reason = reason }, Refusal)
 end
 
 return Refusal
