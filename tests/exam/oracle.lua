@@ -15,7 +15,8 @@ function M.available()
   return true
 end
 
--- docs: список документов, документ — список строк. Ответ: для каждого — список {row, col, sym, last}.
+-- docs: список документов, документ — список строк; symbols — символы видов списком. Ответ: для
+-- каждого — список {row, marker, col, len, sym, last, from} (tests/exam/oracle.js).
 function M.callouts(docs, symbols)
   local ok, why = M.available()
   assert(ok, why)
@@ -38,11 +39,20 @@ function M.callouts(docs, symbols)
   return vim.json.decode(res.stdout)
 end
 
--- Выноска → запись фикстуры "row:col:sym:last".
+-- Выноска → запись фикстуры "row:marker:col:len:last:from,from…:sym" (from — строки после строки
+-- маркера; символ — последним, в нём может быть любой знак).
 function M.encode(callouts)
   local out = {}
   for _, c in ipairs(callouts) do
-    out[#out + 1] = ("%d:%d:%s:%d"):format(c.row, c.col, c.sym, c.last)
+    out[#out + 1] = ("%d:%d:%d:%d:%d:%s:%s"):format(
+      c.row,
+      c.marker,
+      c.col,
+      c.len,
+      c.last,
+      table.concat(c.from, ","),
+      c.sym
+    )
   end
   return out
 end
