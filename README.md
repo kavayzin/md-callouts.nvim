@@ -10,4 +10,32 @@ bin/check        # инструменты, формат, линтер, тест�
 ```
 
 ## Правила
-Пункт → место в коде, где правило держится. Пока пусто.
+Пункт → место в коде, где правило держится (все пути — под `lua/md_callouts/`). Тела пока отказывают
+«не сделано: шаг N» — каркас #2; места правил стоят.
+
+| Правило | Где держится |
+| --- | --- |
+| Неверный вид нельзя построить: символ — слово без пробела, таба, CR, LF; имя, иконка и тема проверены; отказ — значением | `domain/kind.lua` (`Kind.new`), `domain/symbol.lua` (`Symbol.check`), `domain/refusal.lua` |
+| Текст отказа собирается в одном месте: запись значения — `vim.inspect` | `interface/plugin.lua` (`setup`) |
+| Символ — слово целиком; `\` перед пунктуацией ASCII — запись знака (`\+` — символ `+`) | `domain/symbol.lua` (`Symbol.read`) |
+| Набор видов: семь по умолчанию со связью с темой (`DiagnosticInfo`, `DiagnosticWarn`, `DiagnosticError`, `Comment`, `Identifier`, `String`, `Number`), поля переопределяются, `false` снимает вид | `domain/kinds.lua` (`Kinds.build`), поле `Kind.theme` |
+| Настройка проверяется в `setup` и становится значениями домена | `domain/options.lua` (`Options.new`), вызов — `interface/plugin.lua` (`setup`) |
+| Пункт — выноска: грамматика CommonMark, не выноски (код, экранирование разметки, нет пробела), один автомат из трёх шагов | `domain/scan.lua` (`scan.line`) → `continue.lua`, `leaf_step.lua`, `opener.lua` (`Marker.read`) |
+| Позиция в строке — байт и столбец в клетках (таб — до кратного 4); частично съеденный таб — не код отступом; счёт клеток один | `domain/cells.lua`; столбец — в ответе `continue.containers` и параметрах `leaf_step.continue`, `opener.open` |
+| Что не перебивает абзац: пустой пункт, номер не 1, HTML вида 7, код отступом; setext — только при открытом не ленивом абзаце; ленивая строка красится видом абзаца | `domain/marker.lua` (`Marker.interrupts`), `domain/html.lua` (`html.start`), `domain/opener.lua` (`opener.open`: лист и `matched`; `opener.continues`) |
+| Пустая строка сразу после пустого пункта закрывает его; признак снимает первый потомок | `domain/container.lua` (`Container.empty`, `Container:filled`), `domain/continue.lua`, `domain/opener.lua` |
+| Ширина пункта — от конца префикса родителей, а не от начала строки | `domain/container.lua` (`Container.width`), `domain/marker.lua` (`Marker.width`) |
+| Знаки начала блока и конец HTML-блока 1–5 — по одному месту | `domain/starts.lua` (`starts.can_open`: `opener.open` и быстрый путь `scan.line`), `domain/html.lua` (`html.ends`: начало и продолжение) |
+| Форма состояния автомата: контейнеры и лист; неизменное состояние переиспользуется | `domain/state.lua`, `domain/container.lua`, `domain/leaf.lua` |
+| Цвет — от маркера до конца строки, продолжение — от текста; приоритет ниже tree-sitter | `domain/painting.lua` (поле `color`), считает `scan.line`; приоритет — `infrastructure/marks.lua` |
+| Закон префикса: состояние строки r зависит от строк 1..r; пересчёт до схождения; ответ — строки, метки которых переставить (правка в конце текста даёт пустой отрезок «до конца буфера») | `domain/state.lua` (`State:equals`), `domain/snapshot.lua` (`Snapshot:rescan`) |
+| Правки за такт сливаются в одну покрывающую | `domain/edit.lua` (`Edit:merge`), `infrastructure/watch.lua` |
+| Иконка кончается в последней видимой ячейке записи, один пробел до текста, текст не сдвинут; зазор — слот домена | `domain/layout.lua` (`layout.icon`, `layout.gap`) |
+| Число клеток после иконки — одна функция домена (в #2 — 1) | `domain/painting.lua` (`Painting.after`) |
+| Иконка рисуется по окну от якорей, а не из кэша; строка курсора снимает скрытие только в текущем окне | `application/draw_line.lua` (`draw_line.run`), `application/port/view.lua`, `infrastructure/view.lua` |
+| Иконка — в группе своего вида, без смешения с подсветкой под ней | `infrastructure/canvas.lua` (`hl_mode = "replace"`) |
+| Только свой namespace меток; полная раскраска сначала снимает свои метки | `infrastructure/marks.lua`, `application/paint_buffer.lua` (`full`) |
+| Свои группы подсветки, `default = true`, связь с темой — поле вида | `infrastructure/highlights.lua`, `domain/kinds.lua` |
+| Повторный `setup`/`FileType`/`:Lazy reload`/`:e`/`:e!` не множат подписок (каждый `attach` — новый номер, прежняя отцепляется; `on_detach` и `on_reload` — один обработчик); `disable` снимает всё | `interface/plugin.lua`, `infrastructure/watch.lua`, `infrastructure/provider.lua` |
+| Снимок выгруженного буфера не остаётся в памяти | `interface/plugin.lua` (`BufUnload`), `application/paint_buffer.lua` (`clear`) |
+| Кольца: в `domain` и `application` нет `vim`; зависимости только внутрь | `selene-pure.toml` (второй проход `bin/check`), схема `hsa` |
