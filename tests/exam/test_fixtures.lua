@@ -29,6 +29,25 @@ T["фикстура Э2 описывает этот генератор"] = funct
   eq(f.seeds, corpus.FAST_SEEDS)
 end
 
+T["фикстура нагрузки описывает эти документы нагрузки"] = function()
+  local load = require("exam.load")
+  local f = corpus.load(corpus.load_fixture)
+  for _, n in ipairs(load.SIZES) do
+    for name, lines in pairs(load.states(n)) do
+      eq(
+        { n, name, f[tostring(n)][name].doc },
+        { n, name, vim.fn.sha256(table.concat(lines, "\n")) }
+      )
+    end
+  end
+end
+
+if require("exam.child").full then
+  T["фикстура нагрузки совпадает с эталоном, запущенным заново"] = function()
+    eq(corpus.load_answers(), corpus.load(corpus.load_fixture))
+  end
+end
+
 T["генератор детерминирован: одно зерно — один документ"] = function()
   local gen = require("exam.gen")
   for seed = 1, 50 do
@@ -49,18 +68,43 @@ T["грамматика примеров покрывает оба вердик�
   eq(yes >= 15 and no >= 15, true)
 end
 
-T["корпус Э1 ставит каждый из семи символов"] = function()
-  local seen = {}
+T["корпус Э1 ставит каждый символ видов экзамена и его запись с косой"] = function()
+  local spec = require("exam.spec")
+  local text = {}
   for _, d in ipairs(corpus.spec_docs()) do
-    for _, l in ipairs(d.lines) do
-      for _, s in ipairs(require("exam.spec").symbols) do
-        if l:find("\\" .. s, 1, true) then
-          seen[s] = (seen[s] or 0) + 1
+    text[#text + 1] = table.concat(d.lines, "\n")
+  end
+  text = table.concat(text, "\n")
+  local missing = {}
+  for _, s in ipairs(spec.symbols) do
+    if
+      not text:find(" " .. s .. " ", 1, true) or not text:find(spec.escaped(s) .. " ", 1, true)
+    then
+      missing[#missing + 1] = s
+    end
+  end
+  eq(missing, {})
+end
+
+T["выноски Э1 и Э2 есть у каждого вида экзамена, у составных и записанных с косой"] = function()
+  local by, escaped = {}, 0
+  for _, path in ipairs({ corpus.spec_fixture, corpus.fuzz_fixture }) do
+    for _, list in pairs(corpus.load(path).callouts) do
+      for _, c in ipairs(require("exam.probe").decode(list)) do
+        by[c.sym] = (by[c.sym] or 0) + 1
+        if c.len > #c.sym then
+          escaped = escaped + 1
         end
       end
     end
   end
-  eq(vim.tbl_count(seen), 7)
+  local missing = {}
+  for _, s in ipairs(require("exam.probe").symbols()) do
+    if not by[s] then
+      missing[#missing + 1] = s
+    end
+  end
+  eq({ missing = missing, escaped = escaped > 0 }, { missing = {}, escaped = true })
 end
 
 return T

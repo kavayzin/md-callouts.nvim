@@ -1,5 +1,6 @@
--- Э7. Мутанты: каждое правило домена обязано уронить хотя бы один тест быстрого среза.
--- Мутант — одна правка одного места кода в lua/md_callouts/domain:
+-- Э7. Мутанты: каждое правило плагина обязано уронить хотя бы один тест быстрого среза.
+-- Мутант — одна правка одного места кода в lua/md_callouts/{domain,application,infrastructure}
+-- (правила перерисовки живут не только в домене — находка Н7 вердикта 7811418625):
 --   сравнение (== ~= < <= > >=), связка (and/or — только словом целиком), отрицание (not),
 --   истина (true/false), целое число (n → n + 1), арифметика (+ - * / % — бинарные),
 --   длина (#x → 1+#x), строка ("abc" → "", "" → "_"), шаблон Lua в строке (%a → %A и другие
@@ -7,20 +8,31 @@
 -- Комментарии (и многострочные --[[ ]]) и длинные строки [[ ]] не трогаются.
 -- Мутанты правят копию дерева во временном каталоге: рабочее дерево не меняется никогда, откат
 -- не нужен и прерывание (Ctrl-C, kill) ничего не портит.
--- Эквивалентные мутанты (меняют код, но не поведение) — tests/exam/mutants_equivalent.txt, у каждого
--- обоснование; запись, которой больше нет в коде, — ошибка списка.
+-- Эквивалентные мутанты (меняют код, но не поведение) — tests/exam/mutants_equivalent.txt: у каждого
+-- обоснование, почему поведение не меняется, и подтверждение оркестратора на гейте execute
+-- (решение оркестратора по Н7); запись без подтверждения или которой больше нет в коде — ошибка.
 -- Мутант выжил и не записан эквивалентным — тестов на это правило нет: экзамен не сдан.
--- Запуск: bin/exam mutants [N] — N мутантов по зерну MD_CALLOUTS_SEED (без N — все);
+-- Запуск: bin/exam mutants [N [зерно]] — N мутантов по зерну выборки (без N — все);
 --         bin/exam mutants list — только перечислить мутантов.
+-- Срез гоняется без MD_CALLOUTS_SEED и MD_CALLOUTS_EXAM оболочки: зерно, оставленное в оболочке, не
+-- сжимает его до одного документа (находка Н8).
 package.path = vim.fn.getcwd() .. "/tests/?.lua;" .. package.path
 local root = vim.fn.getcwd()
-local DOMAIN = "lua/md_callouts/domain"
+local RINGS =
+  { "lua/md_callouts/domain", "lua/md_callouts/application", "lua/md_callouts/infrastructure" }
 local EQUIVALENT = "tests/exam/mutants_equivalent.txt"
 
-local files = vim.fn.globpath(root .. "/" .. DOMAIN, "**/*.lua", true, true)
+local files = {}
+for _, ring in ipairs(RINGS) do
+  vim.list_extend(files, vim.fn.globpath(root .. "/" .. ring, "**/*.lua", true, true))
+end
 table.sort(files)
 if #files == 0 then
-  print("Э7: в " .. DOMAIN .. " нет кода — мутировать нечего")
+  print(
+    "Э7: в "
+      .. table.concat(RINGS, ", ")
+      .. " нет кода — мутировать нечего"
+  )
   os.exit(1)
 end
 
@@ -150,10 +162,11 @@ local function sites(line, long)
   return out, nil
 end
 
--- Ключ мутанта не зависит от номера строки: файл | строка без отступа | столбец | что.
-local function key(file, line, s)
+-- Ключ мутанта: файл:номер строки | строка без отступа | столбец | что. Номер строки различает
+-- одинаковые строки (находка Н7: без него они делили одну запись эквивалентного).
+local function key(file, ln, line, s)
   local indent = #line:match("^%s*")
-  return ("%s|%s|%d|%s"):format(file, vim.trim(line), s[1] - indent, s[4])
+  return ("%s:%d|%s|%d|%s"):format(file, ln, vim.trim(line), s[1] - indent, s[4])
 end
 
 local mutants = {}
@@ -165,19 +178,37 @@ for _, f in ipairs(files) do
     found, long = sites(line, long)
     for _, s in ipairs(found) do
       mutants[#mutants + 1] =
-        { file = rel, ln = ln, line = line, site = s, key = key(rel, line, s) }
+        { file = rel, ln = ln, line = line, site = s, key = key(rel, ln, line, s) }
     end
   end
 end
 
--- Список эквивалентных: строки «ключ # обоснование» (ключ — как печатает bin/exam mutants list).
+-- Список эквивалентных: строки «ключ # почему поведение не меняется # подтвердил: <гейт>» (ключ — как
+-- печатает bin/exam mutants list; подтверждение пишет оркестратор на гейте execute).
 local equivalent, stale = {}, {}
 if vim.fn.filereadable(root .. "/" .. EQUIVALENT) == 1 then
   for _, l in ipairs(vim.fn.readfile(root .. "/" .. EQUIVALENT)) do
     if l:match("%S") and not l:match("^%s*;") then
-      local k, why = l:match("^(.-)%s+#%s+(.+)$")
-      if not k or vim.trim(why) == "" then
-        print("Э7: в " .. EQUIVALENT .. " запись без обоснования: " .. l)
+      local k, why, who = l:match("^(.-)%s+#%s+(.-)%s+#%s+подтвердил:%s*(.-)%s*$")
+      if not k then
+        k, why = l:match("^(.-)%s+#%s+(.+)$")
+        if k and vim.trim(why) ~= "" then
+          print(
+            "Э7: эквивалентный мутант ждёт подтверждения оркестратора на гейте execute: "
+              .. l
+          )
+        else
+          print("Э7: в " .. EQUIVALENT .. " запись без обоснования: " .. l)
+        end
+        os.exit(1)
+      end
+      if vim.trim(why) == "" or vim.trim(who) == "" then
+        print(
+          "Э7: в "
+            .. EQUIVALENT
+            .. " запись без обоснования или без подтверждения: "
+            .. l
+        )
         os.exit(1)
       end
       equivalent[k] = why
@@ -205,7 +236,7 @@ if want == "list" then
 end
 if want ~= "all" then
   -- выборка без повторов по зерну (любое целое, включая 0): частичная перетасовка Фишера — Йейтса
-  local r = require("exam.gen").rng(tonumber(os.getenv("MD_CALLOUTS_SEED") or "1"))
+  local r = require("exam.gen").rng(tonumber(os.getenv("MD_CALLOUTS_MUTANTS_SEED") or "1"))
   local n = math.min(tonumber(want), #mutants)
   for i = 1, n do
     local j = i + r.int(#mutants - i + 1) - 1
@@ -225,8 +256,10 @@ for _, d in ipairs({ "lua", "tests", "plugin", "ftplugin" }) do
 end
 vim.uv.fs_symlink(root .. "/.deps", copy .. "/.deps")
 
--- Быстрый срез законов и примеров: unit-тесты домена и e2e-срез без экрана, соседей и нагрузки.
+-- Быстрый срез: unit- и integration-тесты, e2e без соседей и нагрузки — грамматика, корпус, фаззинг,
+-- законы, setup, правки Э3 (правила перерисовки), экран и стенд друга (раскладка иконки).
 local suite = vim.fn.globpath(copy .. "/tests/unit", "**/test_*.lua", true, true)
+vim.list_extend(suite, vim.fn.globpath(copy .. "/tests/integration", "**/test_*.lua", true, true))
 for _, f in ipairs({
   "tests/exam/test_fixtures.lua",
   "tests/e2e/test_callout_grammar.lua",
@@ -234,6 +267,9 @@ for _, f in ipairs({
   "tests/e2e/test_fuzz.lua",
   "tests/e2e/test_laws.lua",
   "tests/e2e/test_setup.lua",
+  "tests/e2e/test_edits.lua",
+  "tests/e2e/test_screen.lua",
+  "tests/e2e/test_stand.lua",
 }) do
   suite[#suite + 1] = copy .. "/" .. f
 end
@@ -251,7 +287,14 @@ local cmd = {
     .. " end } })",
 }
 local function suite_passes()
-  local res = vim.system(cmd, { cwd = copy, text = true, timeout = 600000 }):wait()
+  local res = vim
+    .system(cmd, {
+      cwd = copy,
+      text = true,
+      timeout = 600000,
+      env = { MD_CALLOUTS_SEED = "", MD_CALLOUTS_EXAM = "" },
+    })
+    :wait()
   return res.code == 0
 end
 

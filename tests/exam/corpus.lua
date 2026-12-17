@@ -13,6 +13,7 @@ M.spec_path = root .. "/.deps/commonmark-spec/spec.txt"
 M.cases_fixture = root .. "/tests/fixtures/cases_callouts.json"
 M.spec_fixture = root .. "/tests/fixtures/spec_callouts.json"
 M.fuzz_fixture = root .. "/tests/fixtures/fuzz_callouts.json"
+M.load_fixture = root .. "/tests/fixtures/load_callouts.json"
 -- Зёрна быстрого среза Э2 (bin/check); полный экзамен берёт 1..100000.
 M.FAST_SEEDS = 1000
 
@@ -88,7 +89,7 @@ function M.oracle_map(docs)
       vim.tbl_map(function(d)
         return d.lines
       end, part),
-      require("exam.probe").SYMBOLS
+      require("exam.probe").symbols()
     )
     for i, d in ipairs(part) do
       if #got[i] > 0 then
@@ -115,6 +116,29 @@ function M.write_fixtures()
   save(M.cases_fixture, M.case_docs())
   save(M.spec_fixture, M.spec_docs())
   save(M.fuzz_fixture, M.fuzz_docs(M.FAST_SEEDS), { seeds = M.FAST_SEEDS })
+  local f = assert(io.open(M.load_fixture, "w"))
+  f:write(vim.json.encode(M.load_answers()))
+  f:write("\n")
+  f:close()
+end
+
+-- Нагрузка: для каждого размера и состояния (tests/exam/load.lua) — отпечаток документа и отпечаток
+-- проекции ответа эталона. Тест сверяет с ним всю раскраску 10 000 и 100 000 строк (находка Н6).
+function M.load_answers()
+  local load, probe, oracle = require("exam.load"), require("exam.probe"), require("exam.oracle")
+  local out = {}
+  for _, n in ipairs(load.SIZES) do
+    local entry = {}
+    for name, lines in pairs(load.states(n)) do
+      local got = oracle.callouts({ lines }, probe.symbols())[1]
+      entry[name] = {
+        doc = vim.fn.sha256(table.concat(lines, "\n")),
+        projection = load.digest(probe.expected(got, lines)),
+      }
+    end
+    out[tostring(n)] = entry
+  end
+  return out
 end
 
 return M

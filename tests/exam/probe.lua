@@ -1,28 +1,44 @@
 -- Средства экзамена, исполняемые в дочернем Neovim: раскраска буфера через публичный договор плагина.
 --
+-- Модель символа (решение владельца 7809742004, словарь #1): символ — слово сразу после маркера
+-- пункта и зазора, до пробела, таба или конца строки, целиком (`!`, `!!`, `->`); обратная косая перед
+-- знаком пунктуации ASCII — запись этого знака (`\+` — символ `+`). Пункт — выноска, если его первый
+-- абзац начат в строке маркера и его первое слово — символ одного из видов настройки.
+--
 -- Публичный договор, на котором стоит экзамен (#2, research):
 --   К1. require("md_callouts").setup(opts) раскрашивает буферы с filetype из opts.filetypes
 --       (по умолчанию { "markdown" }): уже открытые — сразу, к возврату из setup; новые — к возврату
---       из FileType. Раскраска с нуля синхронна: её видно без ожидания.
---   К2. Метки — только в namespace "md_callouts" (nvim_get_namespaces().md_callouts) и постоянные
---       (nvim_buf_set_extmark, не ephemeral из decoration provider): их видят nvim_buf_get_extmarks,
---       соседи и :Inspect. Чужие namespace, их метки, опции окна и буфера (conceallevel, concealcursor)
---       и чужие группы подсветки плагин не трогает.
---   К3. Иконка: в строке маркера ровно одна метка с virt_text_pos = "overlay"; её virt_text — пробелы
---       и в конце иконка вида, у иконки группа MdCallout<имя вида>. Метка стоит на байте символа или
---       на пробеле или табе зазора перед ним. Других полей, кроме служебных (ICON_FIELDS), нет.
+--       из FileType. Раскраска с нуля синхронна: её видно без ожидания. Повторный setup, повторный
+--       FileType того же буфера и setup заново созданного модуля (:Lazy reload) не добавляют ни
+--       автокоманд, ни подписок, ни меток, ни работы на правку.
+--   К2. Постоянные метки — только в namespace "md_callouts" (nvim_get_namespaces().md_callouts),
+--       через nvim_buf_set_extmark: их видят nvim_buf_get_extmarks, соседи и :Inspect. Чужие namespace
+--       (и безымянные), их метки, опции окна и буфера, чужие группы подсветки, matchadd и syntax
+--       плагин не трогает. Ошибок (:messages) плагин не порождает — ни сразу, ни в таймерах.
+--   К3. Символ: в строке маркера ровно одна постоянная метка-якорь без отображения — от первого байта
+--       записи символа до байта после неё (end_row = строка, end_col), других полей, кроме служебных
+--       (SYMBOL_FIELDS), нет. Иконку вида плагин рисует в каждом окне сам (рисование по окну): иконка
+--       кончается в последней видимой ячейке записи символа, а следующая ячейка — прежний разделитель
+--       перед текстом; ячейки записи левее иконки и зазора — пробелы или прежние. Постоянных меток
+--       с virt_text у плагина нет. Экран сверяют tests/e2e/test_screen.lua и test_stand.lua.
 --   К4. Цвет: каждая строка текста пункта (абзаца, с которого пункт начинается; ленивые строки —
 --       тоже, строка подчёркивания setext — нет) несёт ровно одну метку hl_group = MdCallout<имя>
---       в пределах этой строки, в байтах: от начала текста абзаца в строке (в строке маркера — байт
---       символа, дальше — первый непробельный байт после префиксов контейнеров) до конца строки
---       (end_row = строка и end_col = длина строки в байтах, или end_row = строка + 1 и end_col = 0).
---       Других полей, кроме служебных (COLOR_FIELDS), нет. Других меток в namespace нет.
+--       в пределах этой строки, в байтах: в строке маркера — от первого байта маркера (`-`, `*`, `+`,
+--       первая цифра номера) до конца строки; дальше — от первого непробельного байта после префиксов
+--       контейнеров до конца строки (end_row = строка и end_col = длина строки в байтах, или
+--       end_row = строка + 1 и end_col = 0). Отступ и `>` не красятся (решение владельца 7811327349).
+--       Приоритет метки цвета ниже подсветки tree-sitter (100): встроенная разметка (код, жирный,
+--       ссылка) сохраняет свои цвета, цвет вида ложится под них. Других полей, кроме служебных
+--       (COLOR_FIELDS), нет. Других меток в namespace нет.
 --   К5. После любой правки буфера — через API (nvim_buf_set_lines, nvim_buf_set_text: TextChanged
---       при этом не приходит), ввод, undo и redo, :e!, замена всего буфера — метки не позже чем через
---       SETTLE_MS мс после возврата из правки равны раскраске того же текста с нуля и дальше не
---       меняются. Задержка одна: все тесты ждут ровно SETTLE_MS.
+--       при этом не приходит), несколько правок за один такт (форматтер, :g, LSP), ввод, undo и redo,
+--       :e!, замена всего буфера, в том числе в буфере, который не текущий, — метки не позже чем
+--       через SETTLE_MS мс после возврата из правки равны раскраске того же текста с нуля, посчитанной
+--       другим процессом Neovim, и дальше не меняются: у плагина не остаётся взведённых таймеров
+--       (vim.uv: активных таймеров не больше, чем до setup). Задержка одна: все тесты ждут SETTLE_MS.
 --   К6. require("md_callouts").disable() снимает все свои метки к возврату и перестаёт следить:
---       правки после него не раскрашиваются; enable() раскрашивает к возврату.
+--       правки и новые буферы после него не раскрашиваются, отложенная перерисовка не доходит;
+--       enable() раскрашивает к возврату и снова следит за правками и новыми буферами.
 -- Стенд: буферы экзамена — nvim_create_buf(true, true) (buftype=nofile, без файла) или файл .md
 -- (цепочки правок с :e!); правки идут через API (без TextChanged) и через ввод (nvim_input).
 -- Проекция ниже читает только это: внутреннее устройство плагина экзамену не видно.
@@ -30,29 +46,23 @@ local M = {}
 
 M.NS = "md_callouts"
 
--- К5: единственная задержка сходимости раскраски после правки, мс.
+-- К5: единственная задержка сходимости раскраски после правки, мс (решение владельца 7811327349).
 M.SETTLE_MS = 100
 
 -- Служебные поля метки (nvim_buf_get_extmarks, details = true), которые договору безразличны;
 -- значение false — поле допустимо только со значением false.
 local COMMON =
   { ns_id = true, priority = true, right_gravity = true, invalidate = true, undo_restore = true }
-M.ICON_FIELDS = vim.tbl_extend("force", COMMON, {
-  virt_text = true,
-  virt_text_pos = true,
-  hl_mode = true,
-  virt_text_hide = false,
-  virt_text_repeat_linebreak = false,
-})
-M.COLOR_FIELDS = vim.tbl_extend("force", COMMON, {
-  hl_group = true,
+M.SYMBOL_FIELDS = vim.tbl_extend("force", COMMON, {
   end_row = true,
   end_col = true,
   end_right_gravity = true,
   hl_eol = false,
 })
+M.COLOR_FIELDS = vim.tbl_extend("force", M.SYMBOL_FIELDS, { hl_group = true })
 
--- Виды экзамена: семь символов по умолчанию с именами и иконками шириной 1, чтобы проекция знала символ.
+-- Виды экзамена: семь по умолчанию, одиннадцать друга (7809631788) и символы, которые без косой
+-- читаются разметкой, составные, из трёх знаков, буква и сама косая. Иконки — ASCII шириной 1.
 M.KINDS = {
   ["!"] = { name = "Bang", icon = "B" },
   ["?"] = { name = "Ask", icon = "A" },
@@ -61,8 +71,28 @@ M.KINDS = {
   ["@"] = { name = "At", icon = "R" },
   ["$"] = { name = "Dollar", icon = "D" },
   ["%"] = { name = "Percent", icon = "C" },
+  ["!!"] = { name = "BangBang", icon = "W" },
+  ["->"] = { name = "Arrow", icon = "N" },
+  ["+"] = { name = "Plus", icon = "S" },
+  ["-"] = { name = "Minus", icon = "M" },
+  ["^"] = { name = "Caret", icon = "U" },
+  ["#"] = { name = "Hash", icon = "H" },
+  [">"] = { name = "Gt", icon = "G" },
+  ["*"] = { name = "Star", icon = "X" },
+  ["=>"] = { name = "Fat", icon = "F" },
+  ["?!"] = { name = "Interrobang", icon = "I" },
+  ["<->"] = { name = "Both", icon = "O" },
+  ["1."] = { name = "One", icon = "1" },
+  ["b"] = { name = "Bee", icon = "E" },
+  ["\\"] = { name = "Backslash", icon = "K" },
 }
-M.SYMBOLS = "!?&~@$%"
+
+-- Символы видов экзамена списком (вход эталона), в постоянном порядке.
+function M.symbols()
+  local out = vim.tbl_keys(M.KINDS)
+  table.sort(out)
+  return out
+end
 
 local function group_symbol()
   local by = {}
@@ -89,8 +119,8 @@ local function extra_fields(d, allowed)
 end
 
 -- Проекция меток буфера: отсортированный список строк, повторы сохраняются (дубль метки виден)
---   "I:<строка>:<байт символа>:<символ>"         — иконка (К3);
---   "C:<строка>:<с байта>:<до байта>:<символ>"   — отрезок строки в цвете вида (К4), до — не включая;
+--   "S:<строка>:<с байта>:<до байта>"            — якорь символа (К3), до — не включая;
+--   "C:<строка>:<с байта>:<до байта>:<символ>"   — отрезок строки в цвете вида (К4);
 --   "X:<строка>:<что не так>"                    — метка вне договора.
 -- Строки и байты с 0, как у меток Neovim.
 function M.projection(buf, first, last)
@@ -109,47 +139,13 @@ function M.projection(buf, first, last)
   for _, m in ipairs(marks) do
     local row, col, d = m[2], m[3], m[4]
     local line = vim.api.nvim_buf_get_lines(buf, row, row + 1, false)[1] or ""
-    if d.virt_text then
-      local text, groups = {}, {}
-      for _, chunk in ipairs(d.virt_text) do
-        text[#text + 1] = chunk[1]
-        groups[#groups + 1] = type(chunk[2]) == "table" and chunk[2][#chunk[2]] or chunk[2]
-      end
-      local group = groups[#groups]
-      local sym = by[group]
-      local at = line:find("[^ \t]", col + 1)
-      local extra = extra_fields(d, M.ICON_FIELDS)
-      if d.virt_text_pos ~= "overlay" then
-        add(("X:%d:иконка не overlay (%s)"):format(row, tostring(d.virt_text_pos)))
-      elseif extra ~= "" then
-        add(("X:%d:у иконки поля вне договора: %s"):format(row, extra))
-      elseif not sym then
-        add(("X:%d:иконка с чужой группой %s"):format(row, tostring(group)))
-      elseif not at or line:sub(at, at + #sym - 1) ~= sym then
-        add(
-          ("X:%d:иконка не на символе (метка в байте %d)"):format(
-            row,
-            col
-          )
-        )
-      elseif not table.concat(text):match("^ *" .. vim.pesc(M.KINDS[sym].icon) .. "$") then
-        add(
-          ("X:%d:virt_text %q — не пробелы и иконка %q"):format(
-            row,
-            table.concat(text),
-            M.KINDS[sym].icon
-          )
-        )
-      else
-        add(("I:%d:%d:%s"):format(row, at - 1, sym))
-      end
-    elseif d.hl_group then
+    local stop_row, stop_col = d.end_row or row, d.end_col or col
+    if stop_row == row + 1 and stop_col == 0 then
+      stop_row, stop_col = row, #line
+    end
+    if d.hl_group then
       local sym = by[d.hl_group]
       local extra = extra_fields(d, M.COLOR_FIELDS)
-      local stop_row, stop_col = d.end_row or row, d.end_col or col
-      if stop_row == row + 1 and stop_col == 0 then
-        stop_row, stop_col = row, #line
-      end
       if not sym then
         add(("X:%d:цвет чужой группой %s"):format(row, tostring(d.hl_group)))
       elseif extra ~= "" then
@@ -166,25 +162,34 @@ function M.projection(buf, first, last)
         add(("C:%d:%d:%d:%s"):format(row, col, stop_col, sym))
       end
     else
-      add(
-        ("X:%d:метка без иконки и цвета: %s"):format(
-          row,
-          extra_fields(d, COMMON)
+      local extra = extra_fields(d, M.SYMBOL_FIELDS)
+      if extra ~= "" then
+        add(("X:%d:метка вне договора: %s"):format(row, extra))
+      elseif stop_row ~= row or stop_col <= col then
+        add(
+          ("X:%d:якорь символа не отрезок строки (%d..%d:%d)"):format(
+            row,
+            col,
+            stop_row,
+            stop_col
+          )
         )
-      )
+      else
+        add(("S:%d:%d:%d"):format(row, col, stop_col))
+      end
     end
   end
   table.sort(out)
   return out
 end
 
--- Проекция ответа эталона ({row, col, sym, last, from}) в тех же строках; lines — документ.
+-- Проекция ответа эталона ({row, marker, col, len, sym, last, from}) в тех же строках; lines — документ.
 function M.expected(callouts, lines)
   local out = {}
   for _, c in ipairs(callouts) do
-    out[#out + 1] = ("I:%d:%d:%s"):format(c.row, c.col, c.sym)
+    out[#out + 1] = ("S:%d:%d:%d"):format(c.row, c.col, c.col + c.len)
     for r = c.row, c.last do
-      local start = r == c.row and c.col or c.from[r - c.row]
+      local start = r == c.row and c.marker or c.from[r - c.row]
       out[#out + 1] = ("C:%d:%d:%d:%s"):format(r, start, #lines[r + 1], c.sym)
     end
   end
@@ -192,17 +197,27 @@ function M.expected(callouts, lines)
   return out
 end
 
--- Запись выноски фикстуры "row:col:sym:last[:from,from…]" → {row, col, sym, last, from}.
+-- Запись выноски фикстуры "row:marker:col:len:last:from,from…:sym" → {row, marker, col, len, sym, last,
+-- from}. Символ — последним: в нём может быть любой знак.
 function M.decode(list)
   local out = {}
   for _, s in ipairs(list or {}) do
-    local row, col, sym, last, rest = s:match("^(%d+):(%d+):(.-):(%d+):?([%d,]*)$")
+    local row, marker, col, len, last, rest, sym =
+      s:match("^(%d+):(%d+):(%d+):(%d+):(%d+):([%d,]*):(.+)$")
+    assert(row, "запись фикстуры не по формату: " .. s)
     local from = {}
     for n in rest:gmatch("%d+") do
       from[#from + 1] = tonumber(n)
     end
-    out[#out + 1] =
-      { row = tonumber(row), col = tonumber(col), sym = sym, last = tonumber(last), from = from }
+    out[#out + 1] = {
+      row = tonumber(row),
+      marker = tonumber(marker),
+      col = tonumber(col),
+      len = tonumber(len),
+      sym = sym,
+      last = tonumber(last),
+      from = from,
+    }
   end
   return out
 end
@@ -269,16 +284,53 @@ function M.check_docs(items, limit)
   return fails
 end
 
--- Э3: цепочка случайных правок по зерну в буфере файла .md (нужен для :e!). Каждая правка — свой блок
--- отмены (как у пользователя: undo снимает одну правку, а не всю цепочку с исходным документом).
--- После каждой правки метки обязаны сойтись к раскраске того же текста с нуля за SETTLE_MS (К5),
--- в конце цепочки — и остаться такими ещё SETTLE_MS.
--- Ответ: nil или текст первого расхождения с зерном, шагом и правкой.
+-- К2: ошибки дочернего Neovim — строки ошибок в :messages: туда попадают ошибки автокоманд,
+-- vim.schedule, таймеров, nvim_buf_attach и decoration provider. v:errmsg не годится: его ставит и
+-- рантайм под `silent!` (ftplugin markdown: `sil! nunmap <buffer> gO` → E31 на каждом :e!).
+-- clear_errors — начать счёт заново.
+function M.clear_errors()
+  vim.cmd("messages clear")
+end
+
+function M.errors()
+  local out = {}
+  for _, l in ipairs(vim.split(vim.fn.execute("messages"), "\n", { plain = true })) do
+    if l:match("^E%d+:") or l:find("Error", 1, true) or l:find("stack traceback", 1, true) then
+      out[#out + 1] = l
+    end
+  end
+  return out
+end
+
+-- К5: активные таймеры libuv (vim.defer_fn, vim.uv.new_timer) — после сходимости их не больше,
+-- чем до setup: отложенная работа плагина кончилась, «дальше не меняются» держится без срока.
+function M.timers()
+  local n = 0
+  vim.uv.walk(function(h)
+    if h:get_type() == "timer" and h:is_active() then
+      n = n + 1
+    end
+  end)
+  return n
+end
+
+-- Э3: цепочка случайных правок по зерну в буфере файла .md (нужен для :e!). Шаги ведёт родитель
+-- (tests/e2e/test_edits.lua): эта сторона правит, раскраску с нуля считает другой процесс Neovim
+-- (находка Н1 вердикта 7811418625: эталон в том же процессе мог перерисовать проверяемый буфер).
+-- Каждая правка — свой блок отмены (undo снимает одну правку, а не всю цепочку с документом).
+-- Рядом всегда открыт второй буфер markdown — свидетель: часть правок идёт, когда текущий он, и его
+-- метки обязаны остаться прежними (находка Н3: рисование в текущий буфер вместо правленого).
+-- Состояние текущей цепочки в этом процессе (одна за раз).
+local chain
+
 local TOKENS = {
   "! ",
   "? ",
   "& ",
-  "% ",
+  "!! ",
+  "-> ",
+  "\\+ ",
+  "\\- ",
   "\\",
   "`",
   "```",
@@ -296,17 +348,55 @@ local TOKENS = {
   "*",
   "<div>",
   "!",
+  "x",
 }
 local FENCES = { "```", "~~~", "````", "   ```", "```lua", "~~~~~~" }
 
-function M.edit_chain(seed, steps)
+function M.chain_start(seed)
   local gen = require("exam.gen")
-  local r = gen.rng(seed)
   local api = vim.api
-  local path = vim.fn.tempname() .. ".md"
-  vim.fn.writefile(gen.doc(seed), path)
-  vim.cmd("silent edit " .. vim.fn.fnameescape(path))
-  local buf = api.nvim_get_current_buf()
+  local c = { seed = seed, r = gen.rng(seed), path = vim.fn.tempname() .. ".md" }
+  vim.fn.writefile(gen.doc(seed), c.path)
+  vim.cmd("silent edit " .. vim.fn.fnameescape(c.path))
+  c.buf = api.nvim_get_current_buf()
+  c.win = api.nvim_get_current_win()
+  -- свидетель — в своём окне рядом; текущим окно делают правки «сменить текущий буфер»
+  vim.cmd("silent botright new")
+  c.witness = api.nvim_get_current_buf()
+  c.wwin = api.nvim_get_current_win()
+  api.nvim_buf_set_lines(c.witness, 0, -1, false, gen.doc(seed + 1))
+  vim.bo[c.witness].buftype = "nofile"
+  vim.bo[c.witness].filetype = "markdown"
+  api.nvim_set_current_win(c.win)
+  chain = c
+  return { lines = M.chain_lines(), witness = api.nvim_buf_get_lines(c.witness, 0, -1, false) }
+end
+
+function M.chain_lines()
+  local c = chain
+  return vim.api.nvim_buf_get_lines(c.buf, 0, -1, false)
+end
+
+-- Проекции правленого буфера и свидетеля.
+function M.chain_state()
+  local c = chain
+  return { buf = M.projection(c.buf), witness = M.projection(c.witness), timers = M.timers() }
+end
+
+function M.chain_done()
+  local c = chain
+  vim.cmd("silent! only")
+  pcall(vim.api.nvim_buf_delete, c.witness, { force = true })
+  pcall(vim.api.nvim_buf_delete, c.buf, { force = true })
+  os.remove(c.path)
+  chain = nil
+end
+
+-- Один шаг: случайная правка (или несколько за такт); ответ — что сделано и строки буфера.
+function M.chain_step()
+  local c = chain
+  local gen = require("exam.gen")
+  local r, api, buf = c.r, vim.api, c.buf
   local function lines()
     return api.nvim_buf_get_lines(buf, 0, -1, false)
   end
@@ -319,19 +409,21 @@ function M.edit_chain(seed, steps)
     starts[#starts + 1] = #line + 1
     return starts[r.int(#starts)] - 1
   end
-  local function cmd(c)
+  -- команда в правленом буфере; ошибка команды (и автокоманды плагина) — ошибка шага (Н9)
+  local function cmd(s)
     api.nvim_buf_call(buf, function()
-      vim.cmd("silent! " .. c)
+      vim.cmd("silent " .. s)
     end)
   end
   local function some_lines()
-    local out = gen.doc(seed * 7 + r.int(100000))
+    local out = gen.doc(c.seed * 7 + r.int(100000))
     return vim.list_slice(out, 1, math.min(#out, r.int(4)))
   end
-  local ops = {
+  local edits -- правки, которые можно сложить в один такт
+  edits = {
     function() -- вставка строки
       local at = r.int(api.nvim_buf_line_count(buf) + 1) - 1
-      local l = gen.doc(seed * 7 + r.int(100000))[1] or ""
+      local l = gen.doc(c.seed * 7 + r.int(100000))[1] or ""
       api.nvim_buf_set_lines(buf, at, at, false, { l })
       return "вставка строки " .. at .. " " .. vim.inspect(l)
     end,
@@ -349,17 +441,16 @@ function M.edit_chain(seed, steps)
     end,
     function() -- вставка знаков
       local at = row()
-      local line = lines()[at + 1]
-      local c, t = col(line), r.pick(TOKENS)
-      api.nvim_buf_set_text(buf, at, c, at, c, { t })
-      return ("вставка %s в %d:%d"):format(vim.inspect(t), at, c)
+      local c0, t = col(lines()[at + 1]), r.pick(TOKENS)
+      api.nvim_buf_set_text(buf, at, c0, at, c0, { t })
+      return ("вставка %s в %d:%d"):format(vim.inspect(t), at, c0)
     end,
     function() -- вставка текста в несколько строк внутрь строки
       local at = row()
-      local c = col(lines()[at + 1])
+      local c0 = col(lines()[at + 1])
       local t = { r.pick(TOKENS), r.pick(TOKENS) .. "x", r.pick(TOKENS) }
-      api.nvim_buf_set_text(buf, at, c, at, c, t)
-      return ("вставка %s в %d:%d"):format(vim.inspect(t), at, c)
+      api.nvim_buf_set_text(buf, at, c0, at, c0, t)
+      return ("вставка %s в %d:%d"):format(vim.inspect(t), at, c0)
     end,
     function() -- удаление знаков
       local at = row()
@@ -375,25 +466,9 @@ function M.edit_chain(seed, steps)
     end,
     function() -- разрыв строки
       local at = row()
-      local c = col(lines()[at + 1])
-      api.nvim_buf_set_text(buf, at, c, at, c, { "", "" })
-      return ("разрыв строки %d:%d"):format(at, c)
-    end,
-    function() -- склейка строк
-      local at = row()
-      if at + 1 >= api.nvim_buf_line_count(buf) then
-        return "склейка: последняя строка"
-      end
-      cmd(("%dj!"):format(at + 1))
-      return "склейка строк " .. at
-    end,
-    function()
-      cmd("undo")
-      return "undo"
-    end,
-    function()
-      cmd("redo")
-      return "redo"
+      local c0 = col(lines()[at + 1])
+      api.nvim_buf_set_text(buf, at, c0, at, c0, { "", "" })
+      return ("разрыв строки %d:%d"):format(at, c0)
     end,
     function() -- открывающая или закрывающая строка забора в любом месте
       local at = r.int(api.nvim_buf_line_count(buf) + 1) - 1
@@ -415,73 +490,93 @@ function M.edit_chain(seed, steps)
       api.nvim_buf_set_lines(buf, at, at + 1, false, {})
       return "удаление забора в строке " .. at
     end,
+  }
+  local ops = vim.list_extend(vim.list_slice(edits), {
+    function() -- склейка строк
+      local at = row()
+      if at + 1 >= api.nvim_buf_line_count(buf) then
+        return "склейка: последняя строка"
+      end
+      cmd(("%dj!"):format(at + 1))
+      return "склейка строк " .. at
+    end,
+    function()
+      cmd("undo")
+      return "undo"
+    end,
+    function()
+      cmd("redo")
+      return "redo"
+    end,
     function() -- замена всего буфера (форматтер)
-      local ls = gen.doc(seed * 13 + r.int(100000))
-      api.nvim_buf_set_lines(buf, 0, -1, false, ls)
+      api.nvim_buf_set_lines(buf, 0, -1, false, gen.doc(c.seed * 13 + r.int(100000)))
       return "замена всего буфера"
     end,
     function() -- файл изменился на диске, :e! перечитывает как правку (undoreload: можно отменить)
-      vim.fn.writefile(gen.doc(seed * 17 + r.int(100000)), path)
+      vim.fn.writefile(gen.doc(c.seed * 17 + r.int(100000)), c.path)
       cmd("edit!")
       return ":e! (файл переписан)"
     end,
-    function() -- :e! без истории отмены (undoreload=0, как у файла больше undoreload строк):
-      -- буфер перечитывается целиком, nvim_buf_attach шлёт on_reload, а не on_lines
-      vim.fn.writefile(gen.doc(seed * 19 + r.int(100000)), path)
+    function() -- :e! без истории отмены (undoreload=0, как у файла больше undoreload строк)
+      vim.fn.writefile(gen.doc(c.seed * 19 + r.int(100000)), c.path)
       local keep = vim.o.undoreload
       vim.o.undoreload = 0
       cmd("edit!")
       vim.o.undoreload = keep
       return ":e! без отмены (файл переписан)"
     end,
-  }
-  local function done()
-    vim.cmd("silent! bwipeout! " .. buf)
-    os.remove(path)
-  end
-  local function check(step, what, hold)
-    local want = M.render(lines())
-    local ok = vim.wait(M.SETTLE_MS, function()
-      return M.same(M.projection(buf), want)
-    end, 1)
-    if ok and hold then
-      vim.wait(M.SETTLE_MS)
-      ok = M.same(M.projection(buf), want)
-    end
-    if not ok then
-      local got = M.projection(buf)
-      local doc = table.concat(lines(), "⏎\n")
-      done()
-      return ("зерно %d, шаг %d (%s): метки не равны раскраске с нуля\n%s\n--- документ ---\n%s"):format(
-        seed,
-        step,
-        what,
-        M.diff(got, want),
-        doc
+    function() -- Н2: несколько правок за один такт, без возврата в цикл событий
+      local done = {}
+      for _ = 1, 1 + r.int(3) do
+        done[#done + 1] = r.pick(edits)()
+      end
+      return "за такт: " .. table.concat(done, "; ")
+    end,
+    function() -- Н2: одна команда правит много строк (:g и :s)
+      local t = r.pick({ "!", "?", "-", "x", "`", ">" })
+      if r.chance(0.5) then
+        cmd(("keeppatterns g/%s/d"):format(vim.fn.escape(t, "/\\")))
+        return ":g/" .. t .. "/d"
+      end
+      cmd(
+        ("keeppatterns %%s/%s/%s/ge"):format(
+          vim.fn.escape(t, "/\\"),
+          r.pick({ "!!", "\\\\+", "?" })
+        )
       )
-    end
-  end
-  local err = check(0, "открытие")
-  if err then
-    return err
-  end
-  local what
-  for step = 1, steps do
-    what = r.pick(ops)()
-    -- конец блока отмены: следующая правка — отдельный шаг undo
-    api.nvim_buf_call(buf, function()
-      vim.o.undolevels = vim.o.undolevels
-    end)
-    err = check(step, what)
-    if err then
-      return err
-    end
-  end
-  err = check(steps, "пауза после " .. what, true)
-  if err then
-    return err
-  end
-  done()
+      return ":%s/" .. t .. "/…/ge"
+    end,
+    function() -- Н2: правки LSP (apply_text_edits): несколько непересекающихся отрезков за такт
+      local n = api.nvim_buf_line_count(buf)
+      local text_edits, seen = {}, {}
+      for _ = 1, 1 + r.int(3) do
+        local at = r.int(n) - 1
+        if not seen[at] then
+          seen[at] = true
+          text_edits[#text_edits + 1] = {
+            range = { start = { line = at, character = 0 }, ["end"] = { line = at, character = 0 } },
+            newText = r.pick(TOKENS),
+          }
+        end
+      end
+      vim.lsp.util.apply_text_edits(text_edits, buf, "utf-8")
+      return ("LSP: %d правок"):format(#text_edits)
+    end,
+    function() -- Н3: правки дальше идут, когда текущий — другой буфер (или снова правленый)
+      if api.nvim_get_current_win() == c.win then
+        api.nvim_set_current_win(c.wwin)
+        return "текущий — свидетель"
+      end
+      api.nvim_set_current_win(c.win)
+      return "текущий — правленый"
+    end,
+  })
+  local what = r.pick(ops)()
+  -- конец блока отмены: следующая правка — отдельный шаг undo
+  api.nvim_buf_call(buf, function()
+    vim.o.undolevels = vim.o.undolevels
+  end)
+  return { what = what, lines = lines() }
 end
 
 return M

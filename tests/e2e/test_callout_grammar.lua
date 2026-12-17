@@ -1,5 +1,5 @@
 -- Грамматика выноски (#2, критерии 1 и 2): примеры «выноска / не выноска» (tests/exam/cases.lua).
--- Строки выносок примера — ожидание человека; иконки, цвет в байтах и метки вне договора — ответ
+-- Строки выносок примера — ожидание человека; якоря символа, цвет в байтах и метки вне договора — ответ
 -- эталона CommonMark из фикстуры (tests/fixtures/cases_callouts.json). Полный экзамен сверяет
 -- фикстуру и ожидание человека с эталоном, запущенным заново.
 local MiniTest = require("mini.test")
@@ -9,14 +9,7 @@ local corpus = require("exam.corpus")
 local probe = require("exam.probe")
 local child = exam.new()
 
-local T = MiniTest.new_set({
-  hooks = {
-    pre_once = function()
-      child.boot()
-    end,
-    post_once = child.stop,
-  },
-})
+local T = MiniTest.new_set({ hooks = exam.hooks(child, "once") })
 
 local fixture = corpus.load(corpus.cases_fixture)
 
@@ -24,7 +17,7 @@ local function icon_rows(projection)
   local rows = {}
   for _, s in ipairs(projection) do
     local kind, row = s:match("^(%u):([^:]+)")
-    if kind == "I" then
+    if kind == "S" then
       rows[#rows + 1] = tonumber(row) + 1
     elseif kind == "X" then
       rows[#rows + 1] = s

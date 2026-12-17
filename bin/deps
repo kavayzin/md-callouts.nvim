@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 NVIM=v0.13.0
+NVIM_FRIEND=v0.12.7   # Neovim друга (#2, 7809631788): e2e-экзамен идёт и на нём, API только из 0.13 — дефект
 MINI_TEST=v0.18.0
 STYLUA=v2.7.0
 SELENE=0.33.0
@@ -14,6 +15,8 @@ CM_SPEC=0.31.2         # спецификация CommonMark: spec.txt — ко�
 COMMONMARK_JS=0.31.2   # эталон Э1/Э2: commonmark.js автора спецификации (dist — только в npm-пакете)
 RENDER_MARKDOWN=v8.15.0
 MARKVIEW=v29.0.0
+OBSIDIAN=v3.16.10      # третий сосед Э5 и стенд друга (интерфейс obsidian.nvim)
+GITSIGNS=v2.1.0        # стенд друга: знаки и виртуальный текст в конце строки
 
 D=.deps
 mkdir -p "$D/dl" "$D/bin"
@@ -70,6 +73,12 @@ fetch "nvim-$NVIM.tar.gz" \
 unpack "nvim-$NVIM" "tar xzf ../dl/nvim-$NVIM.tar.gz --strip-components=1"
 ln -sfn "../nvim-$NVIM/bin/nvim" "$D/bin/nvim"
 
+fetch "nvim-$NVIM_FRIEND.tar.gz" \
+  "https://github.com/neovim/neovim/releases/download/$NVIM_FRIEND/nvim-linux-x86_64.tar.gz" \
+  bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
+unpack "nvim-$NVIM_FRIEND" "tar xzf ../dl/nvim-$NVIM_FRIEND.tar.gz --strip-components=1"
+ln -sfn "../nvim-$NVIM_FRIEND/bin/nvim" "$D/bin/nvim-friend"
+
 fetch_tag "mini.test-$MINI_TEST.tar.gz" nvim-mini/mini.test "$MINI_TEST" "mini.test-${MINI_TEST#v}" \
   67557aee7860bd6978db8e38ce77d2edad0f3d1001e9cda3a19f46bf8a72d74c
 unpack "mini.test-$MINI_TEST" "tar xzf ../dl/mini.test-$MINI_TEST.tar.gz --strip-components=1"
@@ -111,3 +120,13 @@ fetch_tag "markview.nvim-$MARKVIEW.tar.gz" OXY2DEV/markview.nvim "$MARKVIEW" "ma
   7eb8298c758bfe5a3af30e53971e1be6a3d9fd661429d1ccc2a293ba78057a6a
 unpack "markview.nvim-$MARKVIEW" "tar xzf ../dl/markview.nvim-$MARKVIEW.tar.gz --strip-components=1"
 ln -sfn "markview.nvim-$MARKVIEW" "$D/markview.nvim"
+
+fetch_tag "obsidian.nvim-$OBSIDIAN.tar.gz" obsidian-nvim/obsidian.nvim "$OBSIDIAN" "obsidian.nvim-${OBSIDIAN#v}" \
+  d3e08cfef24584f1a8e5204f06150898976aaaa93b102f8b24f288f18c5f5189
+unpack "obsidian.nvim-$OBSIDIAN" "tar xzf ../dl/obsidian.nvim-$OBSIDIAN.tar.gz --strip-components=1"
+ln -sfn "obsidian.nvim-$OBSIDIAN" "$D/obsidian.nvim"
+
+fetch_tag "gitsigns.nvim-$GITSIGNS.tar.gz" lewis6991/gitsigns.nvim "$GITSIGNS" "gitsigns.nvim-${GITSIGNS#v}" \
+  5f6cb1462cc56aab65f54cbfdcadfe6293ef12762bef38f5896f32038f6ae018
+unpack "gitsigns.nvim-$GITSIGNS" "tar xzf ../dl/gitsigns.nvim-$GITSIGNS.tar.gz --strip-components=1"
+ln -sfn "gitsigns.nvim-$GITSIGNS" "$D/gitsigns.nvim"

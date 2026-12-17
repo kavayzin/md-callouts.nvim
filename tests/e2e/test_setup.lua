@@ -1,19 +1,16 @@
 -- Договор setup: набор видов с умолчанием, отказ при неверной настройке, группы подсветки,
--- типы файлов, включение и выключение (#2, «Поведение» и критерий 4).
+-- типы файлов, повторная установка, включение и выключение (#2, «Поведение» и критерий 4).
+-- Символ вида — слово без пробелов (решение владельца 7809742004): знаки разметки, составные символы
+-- и буквы — законные символы; в документе их пишут с косой там, где без неё markdown читает иначе.
 local MiniTest = require("mini.test")
 local expect, eq = MiniTest.expect, MiniTest.expect.equality
-local child = require("exam.child").new()
+local exam = require("exam.child")
+local probe = require("exam.probe")
+local child = exam.new()
 
-local T = MiniTest.new_set({
-  hooks = {
-    pre_case = function()
-      child.boot()
-    end,
-    post_once = child.stop,
-  },
-})
+local T = MiniTest.new_set({ hooks = exam.hooks(child, "case") })
 
--- Метки нашего namespace в буфере: { {строка, группа иконки или цвета, текст virt_text} }.
+-- Метки нашего namespace в буфере: { {строка, группа цвета или "якорь", байт, байт конца} }.
 local function marks(buf)
   return child.lua(
     [[
@@ -21,9 +18,7 @@ local function marks(buf)
     if not id then return {} end
     local out = {}
     for _, m in ipairs(vim.api.nvim_buf_get_extmarks(..., id, 0, -1, { details = true })) do
-      local d = m[4]
-      local vt = d.virt_text and d.virt_text[#d.virt_text]
-      out[#out + 1] = { m[2], vt and vt[2] or d.hl_group, vt and vt[1] or "" }
+      out[#out + 1] = { m[2], m[4].hl_group or "якорь", m[3], m[4].end_col }
     end
     return out
   ]],
@@ -31,15 +26,42 @@ local function marks(buf)
   )
 end
 
-local function icon_rows(buf)
+-- Строки якорей символа (К3) — строки выносок.
+local function callout_rows(buf)
   local rows = {}
   for _, m in ipairs(marks(buf)) do
-    if m[3] ~= "" then
+    if m[2] == "якорь" then
       rows[#rows + 1] = m[1]
     end
   end
   table.sort(rows)
   return rows
+end
+
+-- Группа цвета строки маркера: { [строка] = группа }.
+local function color_groups(buf)
+  local out = {}
+  for _, m in ipairs(marks(buf)) do
+    if m[2] ~= "якорь" then
+      out[m[1] + 1] = m[2]
+    end
+  end
+  return out
+end
+
+-- Ячейки экрана, начиная с ячейки байта col (строка с 1, байт с 0), — n штук подряд.
+local function cell(lnum, col, n)
+  return child.lua(
+    [[
+    local lnum, col, n = ...
+    vim.cmd("redraw!")
+    local p = vim.fn.screenpos(0, lnum, col + 1)
+    local s = {}
+    for c = p.col, p.col + n - 1 do s[#s + 1] = vim.fn.screenstring(p.row, c) end
+    return table.concat(s)
+  ]],
+    { lnum, col, n or 1 }
+  )
 end
 
 -- Предпосылка кейсов с pcall: без неё отказ «нет функции» неотличим от отказа настройки.
@@ -67,40 +89,48 @@ local DEFAULT_GROUPS = {
 T["без настроек раскрашены семь видов по умолчанию: & Note, ? Question, ! Important, ~ Misc, @ Person, $ Money, % Percent"] = function()
   open(DEFAULT)
   child.lua([[require("md_callouts").setup()]])
-  eq(icon_rows(), { 0, 1, 2, 3, 4, 5, 6 })
-  local icon_group, color_group = {}, {}
-  for _, m in ipairs(marks()) do
-    if m[3] ~= "" then
-      icon_group[m[1] + 1] = m[2]
-      expect.no_equality(child.fn.strdisplaywidth(m[3]:gsub("^%s+", "")), 0)
-    else
-      color_group[m[1] + 1] = m[2]
-    end
+  eq(callout_rows(), { 0, 1, 2, 3, 4, 5, 6 })
+  eq(color_groups(), DEFAULT_GROUPS)
+  -- иконка нарисована: в зазоре и на месте символа — не символ и не пустота, текст на месте
+  for i, l in ipairs(DEFAULT) do
+    local c = cell(i, 1, 4)
+    local drawn = not c:find(l:sub(3, 3), 1, true)
+      and vim.trim(c) ~= ""
+      and vim.endswith(c, " " .. l:sub(5, 5))
+    eq({ line = i, cells = c, drawn = drawn }, { line = i, cells = c, drawn = true })
   end
-  eq(icon_group, DEFAULT_GROUPS)
-  eq(color_group, DEFAULT_GROUPS)
 end
 
-T["группы видов по умолчанию связаны с группами темы и не затирают заданные темой"] = function()
+T["группы видов по умолчанию связаны с группами темы, не равны Normal и не затирают заданные темой"] = function()
   child.api.nvim_set_hl(0, "MdCalloutImportant", { fg = 0x123456 })
   open(DEFAULT)
   child.lua([[require("md_callouts").setup()]])
   eq(child.api.nvim_get_hl(0, { name = "MdCalloutImportant" }).fg, 0x123456)
+  local normal = child.api.nvim_get_hl(0, { name = "Normal", link = false })
   for _, g in ipairs(DEFAULT_GROUPS) do
     if g ~= "MdCalloutImportant" then
       local link = child.api.nvim_get_hl(0, { name = g }).link
       eq({ g, type(link) }, { g, "string" })
-      expect.no_equality(next(child.api.nvim_get_hl(0, { name = link, link = false })), nil)
+      -- Н10: группа, связанная с Normal или пустой группой, не красит — плагин «без цвета»
+      local def = child.api.nvim_get_hl(0, { name = g, link = false })
+      eq(
+        { group = g, colored = def.fg ~= nil and def.fg ~= normal.fg },
+        { group = g, colored = true }
+      )
     end
   end
 end
 
-T["буква и цифра — символы своего вида: CommonMark читает их текстом"] = function()
-  open({ "- a x", "- 7 y", "- ab z" })
+T["буква, цифра и слово из букв — символы своих видов"] = function()
+  open({ "- a x", "- 7 y", "- ab z", "- abc w" })
   child.lua([[require("md_callouts").setup({
-    kinds = { a = { name = "Alpha", icon = "A" }, ["7"] = { name = "Seven", icon = "7" } },
+    kinds = {
+      a = { name = "Alpha", icon = "A" },
+      ["7"] = { name = "Seven", icon = "7" },
+      ab = { name = "Ab", icon = "B" },
+    },
   })]])
-  eq(icon_rows(), { 0, 1 })
+  eq(callout_rows(), { 0, 1, 2 })
 end
 
 T["свой вид задаёт символ, имя группы и иконку; новый символ становится выноской"] = function()
@@ -108,31 +138,23 @@ T["свой вид задаёт символ, имя группы и иконк�
   child.lua([[require("md_callouts").setup({
     kinds = { ["!"] = { name = "Hot", icon = "🔥" }, ["="] = { name = "Same", icon = "≡" } },
   })]])
-  eq(icon_rows(), { 0, 1 })
-  local by_row = {}
-  for _, m in ipairs(marks()) do
-    if m[3] ~= "" then
-      by_row[m[1]] = m
-    end
-  end
-  eq(by_row[0][2], "MdCalloutHot")
-  eq(vim.endswith(by_row[0][3], "🔥"), true)
-  eq(by_row[1][2], "MdCalloutSame")
-  eq(vim.endswith(by_row[1][3], "≡"), true)
+  eq(callout_rows(), { 0, 1 })
+  local groups = color_groups()
+  eq({ groups[1], groups[2] }, { "MdCalloutHot", "MdCalloutSame" })
+  -- 🔥 шириной 2 при символе в одну ячейку занимает зазор и символ (решение оркестратора 1)
+  eq(cell(1, 1), "🔥")
+  eq(cell(2, 2), "≡")
 end
 
 T["вид по умолчанию снимается значением false"] = function()
   open({ "- ! a", "- ? b" })
   child.lua([[require("md_callouts").setup({ kinds = { ["!"] = false } })]])
-  eq(icon_rows(), { 1 })
+  eq(callout_rows(), { 1 })
 end
 
--- Символы, которые CommonMark читает как разметку, если за ними пробел (опыт research: эталон
--- commonmark.js на 3000 контекстах): * + - > — блок; # — заголовок; _ — линия «- _ _ _»;
--- [ — ссылка «- [ x](y)»; ` — код «- ` x `»; \ — знак экранирования. И не-символы: пусто, пробел,
--- таб, перевод строки, два знака.
-local BAD_SYMBOLS =
-  { "*", "+", "-", ">", "#", "_", "[", "`", "\\", "", " ", "\t", "\n", "!!", "ab", "1." }
+-- Символ — слово без пробелов (решение владельца 7809742004). Не символ: пустое слово, пробел, таб,
+-- перевод строки и возврат каретки внутри, не строка.
+local BAD_SYMBOLS = { "", " ", "\t", "\n", "\r", "a b", "!\t", " !", "!! " }
 
 T["неверный символ вида — отказ при setup с понятным текстом и без следа в буфере"] = MiniTest.new_set(
   {
@@ -143,8 +165,7 @@ T["неверный символ вида — отказ при setup с пон�
   {
     test = function(sym)
       has_setup()
-      -- символ с переводом строки в буфер не положить: тогда только соседняя выноска
-      open(sym:find("\n") and { "- ! a" } or { "- ! a", "- " .. sym .. " b" })
+      open({ "- ! a" })
       local res = child.lua(
         [[
       local sym = ...
@@ -162,16 +183,62 @@ T["неверный символ вида — отказ при setup с пон�
   }
 )
 
+T["символ вида — не строка: отказ при setup"] = function()
+  has_setup()
+  open({ "- ! a" })
+  local res = child.lua([[
+    local ok, err = pcall(require("md_callouts").setup, { kinds = { [1] = { name = "Bad", icon = "x" } } })
+    return { ok = ok, err = tostring(err) }
+  ]])
+  eq(res.ok, false)
+  expect.no_equality(res.err:find("md_callouts", 1, true), nil)
+  eq(marks(), {})
+end
+
+-- Знаки, которые markdown без косой читает разметкой, составные и из трёх знаков, сама косая —
+-- законные символы: в документе их пишут с косой перед каждым знаком пунктуации (`\+`, `1\.`).
+local GOOD_SYMBOLS = {
+  { "*", "\\*" },
+  { "+", "\\+" },
+  { "-", "\\-" },
+  { ">", "\\>" },
+  { "#", "\\#" },
+  { "_", "\\_" },
+  { "[", "\\[" },
+  { "`", "\\`" },
+  { "\\", "\\\\" },
+  { "!!", "!!" },
+  { "->", "->" },
+  { "<->", "<->" },
+  { "1.", "1\\." },
+  { "ab", "ab" },
+}
+
+T["знак разметки, составной символ и косая — законные символы; запись с косой — выноска своего вида"] = MiniTest.new_set(
+  { parametrize = GOOD_SYMBOLS },
+  {
+    test = function(sym, written)
+      open({ "- " .. written .. " b", "- ! c" })
+      child.lua(
+        [[
+        local sym = ...
+        require("md_callouts").setup({ kinds = { [sym] = { name = "Good", icon = "G" } } })
+      ]],
+        { sym }
+      )
+      eq(callout_rows(), { 0, 1 })
+      eq(color_groups()[1], "MdCalloutGood")
+    end,
+  }
+)
+
 T["вид по умолчанию переопределяется по полям: только иконка — имя и группа прежние"] = function()
   open({ "- ! a" })
   child.lua([[require("md_callouts").setup()]])
-  local group = marks()[1][2]
+  local group = color_groups()[1]
   child.lua([[require("md_callouts").setup({ kinds = { ["!"] = { icon = "X" } } })]])
-  local icon = vim.tbl_filter(function(m)
-    return m[3] ~= ""
-  end, marks())[1]
-  eq(icon[2], group)
-  eq(vim.endswith(icon[3], "X"), true)
+  eq(color_groups()[1], group)
+  eq(cell(1, 2), "X")
 end
 
 -- Новый символ «=» без вида по умолчанию: имя и иконка обязательны.
@@ -215,13 +282,76 @@ T["группы подсветки ставятся с default = true: тема 
   expect.no_equality(next(child.api.nvim_get_hl(0, { name = "MdCalloutAsk", link = false })), nil)
 end
 
-T["повторный setup не удваивает метки"] = function()
-  open({ "- ! a", "- ? b" })
+-- Счётчики работы плагина на одну правку: живые подписки на правки (вызовы on_lines, которые не
+-- отцепились), вызовы API меток в его namespace (кроме ephemeral — это рисование экрана),
+-- автокоманды, метки. Обёртки ставятся до загрузки плагина.
+local COUNT = [[
+  local api = vim.api
+  local function ours(ns) return ns == api.nvim_get_namespaces().md_callouts end
+  _G.__calls, _G.__subs = 0, 0
+  local attach = api.nvim_buf_attach
+  api.nvim_buf_attach = function(buf, send, opts)
+    if type(opts) == "table" and opts.on_lines then
+      local f = opts.on_lines
+      opts.on_lines = function(...)
+        local r = f(...)
+        if r ~= true then _G.__subs = _G.__subs + 1 end
+        return r
+      end
+    end
+    return attach(buf, send, opts)
+  end
+  for _, f in ipairs({ "nvim_buf_set_extmark", "nvim_buf_clear_namespace", "nvim_buf_del_extmark" }) do
+    local orig = api[f]
+    api[f] = function(buf, ns, ...)
+      local opts = select(f == "nvim_buf_set_extmark" and 3 or 9, ...)
+      if ours(ns) and not (type(opts) == "table" and opts.ephemeral) then _G.__calls = _G.__calls + 1 end
+      return orig(buf, ns, ...)
+    end
+  end
+]]
+
+-- Одна и та же правка вне выносок; ответ — автокоманды, метки, подписки и вызовы API меток за правку.
+local function work(k)
+  local before = child.lua([[
+    local ns = vim.api.nvim_get_namespaces().md_callouts
+    _G.__calls, _G.__subs = 0, 0
+    return { au = #vim.api.nvim_get_autocmds({}), marks = #vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {}) }
+  ]])
+  child.api.nvim_buf_set_lines(0, 2, 3, false, { ("текст %d"):format(k % 2) })
+  vim.uv.sleep(probe.SETTLE_MS)
+  before.calls = child.lua_get("_G.__calls")
+  before.subs = child.lua_get("_G.__subs")
+  return before
+end
+
+T["повторный setup, повторный FileType и модуль, созданный заново (:Lazy reload), не добавляют работы"] = function()
+  child.lua(COUNT)
+  open({ "- ! a", "- ? b", "текст 1" })
   child.setup()
-  local once = #marks()
+  local base = work(0)
+  expect.no_equality(base.marks, 0)
+  expect.no_equality(base.calls, 0)
+  eq(base.subs, 1)
+  -- lazy.nvim зовёт setup внутри FileType первого буфера и запускает FileType на нём ещё раз
+  child.cmd("doautocmd FileType markdown")
+  child.cmd("doautocmd FileType markdown")
+  eq({ "FileType ×2", work(1) }, { "FileType ×2", base })
   child.setup()
-  eq(#marks(), once)
-  expect.no_equality(once, 0)
+  eq({ "второй setup", work(0) }, { "второй setup", base })
+  -- :Lazy reload: модуль создаётся заново поверх живых подписок прежнего
+  child.lua([[
+    for name in pairs(package.loaded) do
+      if name == "md_callouts" or name:find("^md_callouts%.") then package.loaded[name] = nil end
+    end
+  ]])
+  child.setup()
+  eq({ "модуль заново", work(1) }, { "модуль заново", base })
+  child.cmd("doautocmd FileType markdown")
+  eq(
+    { "модуль заново и FileType", work(0) },
+    { "модуль заново и FileType", base }
+  )
 end
 
 T["буферы других типов не трогаются; opts.filetypes расширяет набор"] = function()
@@ -230,7 +360,7 @@ T["буферы других типов не трогаются; opts.filetypes 
   eq(marks(), {})
   child.setup({ filetypes = { "markdown", "text" } })
   child.bo.filetype = "text"
-  eq(icon_rows(), { 0 })
+  eq(callout_rows(), { 0 })
 end
 
 T["setup раскрашивает буферы, открытые до него (ленивая загрузка)"] = function()
@@ -238,23 +368,43 @@ T["setup раскрашивает буферы, открытые до него (
   child.cmd("vsplit | enew")
   open({ "x", "- ? b" })
   child.setup()
-  eq(icon_rows(), { 1 })
-  eq(icon_rows(1), { 0 })
+  eq(callout_rows(), { 1 })
+  eq(callout_rows(1), { 0 })
 end
 
-T["disable снимает все свои метки и перестаёт следить, enable возвращает"] = function()
+-- К6 (находка Н4): после disable не раскрашиваются ни правки, ни новые буферы, ни повторный FileType,
+-- и отложенная перерисовка, взведённая правкой перед disable, не доходит; таймеров не остаётся.
+-- После enable — все буферы к возврату, дальше правки и новые буферы.
+T["disable снимает метки и перестаёт следить за правками и буферами; enable возвращает всё"] = function()
+  local timers0 = child.probe("timers")
   open({ "- ! a" })
   child.setup()
-  eq(icon_rows(), { 0 })
-  child.lua([[require("md_callouts").disable()]])
+  eq(callout_rows(), { 0 })
+  -- правка и disable в одном запросе: перерисовка правки ещё в полёте
+  child.lua([[
+    vim.api.nvim_buf_set_lines(0, 1, 1, false, { "- ? b" })
+    require("md_callouts").disable()
+  ]])
   eq(marks(), {})
-  child.api.nvim_buf_set_lines(0, 1, 1, false, { "- ? b" })
-  -- К5: правка после disable не раскрашивается и через задержку сходимости (ждёт родитель: дочерний
-  -- Neovim тем временем простаивает в своём цикле и выполняет отложенное)
-  vim.uv.sleep(require("exam.probe").SETTLE_MS)
-  eq(marks(), {})
+  child.api.nvim_buf_set_lines(0, 2, 2, false, { "- & c" })
+  child.cmd("doautocmd FileType markdown")
+  child.cmd("vsplit | enew")
+  open({ "- ! новый" })
+  local second = child.api.nvim_get_current_buf()
+  -- ждёт родитель: дочерний Neovim тем временем простаивает и выполняет отложенное
+  vim.uv.sleep(probe.SETTLE_MS)
+  eq({ marks(1), marks(second) }, { {}, {} })
+  eq(child.probe("timers"), timers0)
   child.lua([[require("md_callouts").enable()]])
-  eq(icon_rows(), { 0, 1 })
+  eq({ callout_rows(1), callout_rows(second) }, { { 0, 1, 2 }, { 0 } })
+  -- после enable правки снова раскрашиваются
+  child.api.nvim_buf_set_lines(second, 1, 1, false, { "- ? после enable" })
+  vim.uv.sleep(probe.SETTLE_MS)
+  eq(callout_rows(second), { 0, 1 })
+  -- и новые буферы — к возврату из FileType
+  child.cmd("vsplit | enew")
+  open({ "x", "- $ третий" })
+  eq(callout_rows(), { 1 })
 end
 
 return T

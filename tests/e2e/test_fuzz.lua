@@ -1,22 +1,16 @@
 -- Э2. Дифференциальный фаззинг: случайные документы генератора с зерном (вложенность, цитаты, код,
--- HTML, экранирование, табы, юникод) — раскраска совпадает с эталоном commonmark.js.
+-- HTML, экранирование, табы, юникод; после маркера — символы видов, составные и с косой, слова длиннее
+-- символа, косая перед буквой и в конце слова) — раскраска совпадает с эталоном commonmark.js.
 -- Быстрый срез (bin/check): зёрна 1..1000 по фикстуре. Полный (bin/exam): зёрна 1..100000,
--- эталон запускается на ходу. Зерно падения печатается; MD_CALLOUTS_SEED=<зерно> bin/exam fuzz
--- повторяет ровно этот документ.
+-- эталон запускается на ходу. Зерно падения печатается; bin/exam fuzz <зерно> повторяет ровно этот
+-- документ (зерно в оболочке экзамен не сжимает — bin/check и bin/exam его сбрасывают).
 local MiniTest = require("mini.test")
 local exam = require("exam.child")
 local corpus = require("exam.corpus")
 local probe = require("exam.probe")
 local child = exam.new()
 
-local T = MiniTest.new_set({
-  hooks = {
-    pre_once = function()
-      child.boot()
-    end,
-    post_once = child.stop,
-  },
-})
+local T = MiniTest.new_set({ hooks = exam.hooks(child, "once") })
 
 local fixture = corpus.load(corpus.fuzz_fixture)
 
@@ -35,7 +29,7 @@ local function run(seeds, want_of)
     vim.list_extend(fails, child.lua("return require('exam.probe').check_docs(...)", { items, 1 }))
     if #fails > 0 then
       local seed = fails[1]:match("^зерно (%d+)")
-      fails[1] = fails[1] .. ("\n\nповтор: MD_CALLOUTS_SEED=%s bin/exam fuzz"):format(seed)
+      fails[1] = fails[1] .. ("\n\nповтор: bin/exam fuzz %s"):format(seed)
       break
     end
   end
@@ -49,13 +43,15 @@ local function oracle_wants(part)
   local docs = vim.tbl_map(function(s)
     return corpus.fuzz_doc(s).lines
   end, part)
-  return require("exam.oracle").callouts(docs, probe.SYMBOLS)
+  return require("exam.oracle").callouts(docs, probe.symbols())
 end
 
 local single = tonumber(vim.env.MD_CALLOUTS_SEED or "")
 
 if single then
-  T["документ зерна MD_CALLOUTS_SEED совпадает с эталоном"] = function()
+  T[("документ одного зерна %d совпадает с эталоном (повтор, не экзамен)"):format(
+    single
+  )] = function()
     run({ single }, oracle_wants)
   end
 elseif exam.full then
