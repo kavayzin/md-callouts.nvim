@@ -2,8 +2,10 @@
 -- совпадает с экраном раскраски с нуля — тот же текст открыт в свежем Neovim, курсор в той же строке,
 -- тот же режим. Сравниваются знаки ячеек и разбиение ячеек на классы равных атрибутов (номера
 -- атрибутов у двух процессов свои). Цепочки — по зерну, зерно и шаг падения печатаются;
--- MD_CALLOUTS_SEED=<зерно> повторяет одну цепочку. Быстрый срез — 4 цепочки по 30 шагов и
--- зерно-регрессия 4000045, полный (bin/exam) — 100 по 50 (в них и 4000045).
+-- MD_CALLOUTS_SEED=<зерно> повторяет одну цепочку. Быстрый срез — 1 цепочка по 10 шагов, полный
+-- (bin/exam) — 100 по 50 (в них и зерно 4000045: после «o» строки сдвинуты, а пересчёт ещё не прошёл).
+-- Без снятия закон пуст (обе стороны рисуют иконки одинаково), поэтому предпосылка — снятие есть:
+-- строка курсора с выноской в свежем буфере показывает исходный символ.
 local MiniTest = require("mini.test")
 local exam = require("exam.child")
 local gen = require("exam.gen")
@@ -11,6 +13,11 @@ local child, ref = exam.new(), exam.new()
 
 local T = MiniTest.new_set({
   hooks = {
+    -- К2: ошибки обоих дочерних Neovim роняют кейс
+    post_case = function()
+      child.assert_clean()
+      ref.assert_clean()
+    end,
     post_once = function()
       child.stop()
       ref.stop()
@@ -18,7 +25,7 @@ local T = MiniTest.new_set({
   },
 })
 
-local CHAINS, STEPS = 4, 30
+local CHAINS, STEPS = 1, 10
 if exam.full then
   CHAINS, STEPS = 100, 50
 end
@@ -46,7 +53,7 @@ local POOL = {
   "> - \\+ решено",
   "1.\t! с табом",
   "* ! звезда",
-  "- \\! не выноска",
+  "- \\! с косой",
   "```",
   "",
   "текст абзаца",
@@ -180,17 +187,22 @@ local function chain(seed)
 end
 
 T["после цепочки движений, смен режима и правок экран равен раскраске с нуля"] = function()
+  -- предпосылка: снятие есть — курсор на выноске в строке 1, виден исходный символ
+  start(child, nil)
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { POOL[1], POOL[2] })
+  child.bo.filetype = "markdown"
+  child.api.nvim_win_set_cursor(0, { 1, 0 })
+  local first = child.lua(GRAB).text[1]
+  MiniTest.expect.equality(
+    { revealed = vim.startswith(first, POOL[1]), screen = first },
+    { revealed = true, screen = first }
+  )
   local seeds = {}
   if vim.env.MD_CALLOUTS_SEED then
     seeds = { tonumber(vim.env.MD_CALLOUTS_SEED) }
   else
     for i = 1, CHAINS do
       seeds[i] = 4000000 + i
-    end
-    -- зерно-регрессия: после «o» строки сдвинуты, а пересчёт по on_lines ещё не прошёл — снятие,
-    -- которое берёт строки выносок не из меток, а из своего кэша, рисует мусор (опыт research #4)
-    if not exam.full then
-      seeds[#seeds + 1] = 4000045
     end
   end
   local fails = {}

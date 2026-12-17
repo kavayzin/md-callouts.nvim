@@ -7,10 +7,14 @@
 -- Бюджет кадра #2 — 16 мс: 99-й перцентиль и шага, и клавиши с плагином укладывается в него, а к
 -- среднему шагу прохода без плагина плагин добавляет не больше 1 мс.
 -- Документ — блок живого markdown из test_load.lua, каждая десятая строка — выноска.
+-- Без снятия замер пуст (плагин ничего не делает на движение), поэтому предпосылка — снятие есть:
+-- курсор на выноске показывает исходный символ.
+-- Только полный объём (bin/exam): весь буфер вниз и вверх, 40 серий клавиш после серии прогрева.
 local MiniTest = require("mini.test")
-local child = require("exam.child").new()
+local exam = require("exam.child")
+local child = exam.new()
 
-local T = MiniTest.new_set({ hooks = { post_once = child.stop } })
+local T = MiniTest.new_set({ hooks = exam.hooks(child) })
 
 local BLOCK = {
   "## Раздел",
@@ -36,6 +40,7 @@ local BLOCK = {
 }
 
 local N, FRAME, EXTRA = 10000, 16, 1
+local STEPS, SERIES = N - 1, 40
 
 local OPEN = [[
   local n, block, plugin = ...
@@ -58,7 +63,7 @@ local function stats(list)
 end
 
 local PASS = [[
-  local n = ...
+  local n, steps_n = ...
   local function ms(t) return (vim.uv.hrtime() - t) / 1e6 end
   local steps = {}
   local function move(keys)
@@ -69,8 +74,8 @@ local PASS = [[
     steps[#steps + 1] = ms(t)
   end
   vim.cmd("normal! gg")
-  for _ = 1, n - 1 do move("j") end
-  for _ = 1, n - 1 do move("k") end
+  for _ = 1, steps_n do move("j") end
+  for _ = 1, steps_n do move("k") end
   return steps
 ]]
 
@@ -103,7 +108,7 @@ local KEYS_RESULT = [[
 ]]
 
 local SEQ = {}
-for i = 1, 40 do
+for i = 1, SERIES do
   vim.list_extend(
     SEQ,
     { "i", "<Esc>", "j", "R", "<Esc>", "k", "<C-d>", i % 2 == 0 and "G" or "gg", "<C-u>", "j" }
@@ -113,42 +118,63 @@ end
 local function measure(plugin)
   child.boot(50, 120)
   child.lua(OPEN, { N, BLOCK, plugin })
-  local pass = stats(child.lua(PASS, { N }))
+  local pass = stats(child.lua(PASS, { N, STEPS }))
+  -- прогрев: первая серия клавиш (первый вход в режимы) не в замере
+  for i = 1, 10 do
+    child.type_keys(SEQ[i])
+  end
   child.lua(PROBE)
   for _, k in ipairs(SEQ) do
     child.type_keys(k)
   end
   child.lua("vim.cmd('redraw')")
   local keys = stats(child.lua(KEYS_RESULT))
+  if plugin then
+    -- предпосылка: снятие есть — строка 5 блока «- ! важная выноска» под курсором видна как есть
+    child.type_keys("<Esc>", "5G")
+    local row = child.lua([[
+      local p = vim.fn.screenpos(0, 5, 1)
+      local s = {}
+      for c = p.col, p.col + 9 do s[#s + 1] = vim.fn.screenstring(p.row, c) end
+      return table.concat(s)
+    ]])
+    MiniTest.expect.equality(
+      { revealed = row == "- ! важная", screen = row },
+      { revealed = true, screen = row }
+    )
+  end
   return pass, keys
 end
 
-T[("%d строк: шаг и клавиша — p99 ≤ %d мс, плагин добавляет к среднему шагу ≤ %d мс"):format(
-  N,
-  FRAME,
-  EXTRA
-)] = function()
-  local plain, plain_keys = measure(false)
-  local pass, keys = measure(true)
-  local msg = (
-    "проход %d шагов: среднее %.3f мс (без плагина %.3f), p99 %.3f, макс %.3f; "
-    .. "клавиши %d: среднее %.3f мс (без плагина %.3f), p99 %.3f, макс %.3f"
-  ):format(
-    pass.n,
-    pass.mean,
-    plain.mean,
-    pass.p99,
-    pass.max,
-    keys.n,
-    keys.mean,
-    plain_keys.mean,
-    keys.p99,
-    keys.max
-  )
-  if pass.p99 > FRAME or keys.p99 > FRAME or pass.mean - plain.mean > EXTRA then
-    error("бюджет превышен: " .. msg, 0)
+-- Только полный объём (bin/exam): документ в 10 000 строк не укладывается в быстрый срез #4 (≤ 1 с).
+if exam.full then
+  T[("%d строк: шаг и клавиша — p99 ≤ %d мс, плагин добавляет к среднему шагу ≤ %d мс"):format(
+    N,
+    FRAME,
+    EXTRA
+  )] = function()
+    local plain, plain_keys = measure(false)
+    local pass, keys = measure(true)
+    local msg = (
+      "проход %d шагов: среднее %.3f мс (без плагина %.3f), p99 %.3f, макс %.3f; "
+      .. "клавиши %d: среднее %.3f мс (без плагина %.3f), p99 %.3f, макс %.3f"
+    ):format(
+      pass.n,
+      pass.mean,
+      plain.mean,
+      pass.p99,
+      pass.max,
+      keys.n,
+      keys.mean,
+      plain_keys.mean,
+      keys.p99,
+      keys.max
+    )
+    if pass.p99 > FRAME or keys.p99 > FRAME or pass.mean - plain.mean > EXTRA then
+      error("бюджет превышен: " .. msg, 0)
+    end
+    MiniTest.add_note(msg)
   end
-  MiniTest.add_note(msg)
 end
 
 return T
