@@ -9,7 +9,10 @@ local COLOR_PRIORITY = 90
 local M = {}
 
 ---Адаптер: `nvim_buf_set_extmark` только в namespace «md_callouts» (К2): якорь без отображения (К3), при `icon_space` — метка «после иконки вторая клетка» (#5; пробел виден, пока иконка не снята — `space`) и метка
----цвета с приоритетом ниже tree-sitter, `hl_group` — группа вида (К4). Чужие namespace не читает и не чистит.
+---цвета с приоритетом ниже tree-sitter, `hl_group` — группа вида (К4). Обе метки — в строке начала: `end_row`
+---не задают (так по умолчанию; поле лишнее на десятках тысяч меток при открытии). Таблица полей метки одна на
+---вызов `replace` и переписывается от метки к метке: API копирует поля, а десятки тысяч таблиц при открытии —
+---лишняя работа сборщику мусора. Чужие namespace не читает и не чистит.
 ---@param icon_space boolean  настройка #5: вторая клетка после иконки
 ---@return md_callouts.MarkPort
 ---@hsl command
@@ -19,20 +22,15 @@ function M.new(icon_space)
       local ns = namespace.id()
       local clear_to = last >= vim.api.nvim_buf_line_count(buf) and -1 or last
       vim.api.nvim_buf_clear_namespace(buf, ns, first, clear_to)
+      local color, anchor = { priority = COLOR_PRIORITY }, {}
       for row = first, last - 1 do
         local painting = paintings[row]
         if painting then
-          vim.api.nvim_buf_set_extmark(buf, ns, row, painting.color.col, {
-            end_row = row,
-            end_col = painting.color.end_col,
-            hl_group = painting.kind.group,
-            priority = COLOR_PRIORITY,
-          })
+          color.end_col, color.hl_group = painting.color.end_col, painting.kind.group
+          vim.api.nvim_buf_set_extmark(buf, ns, row, painting.color.col, color)
           if painting.anchor then
-            vim.api.nvim_buf_set_extmark(buf, ns, row, painting.anchor.col, {
-              end_row = row,
-              end_col = painting.anchor.end_col,
-            })
+            anchor.end_col = painting.anchor.end_col
+            vim.api.nvim_buf_set_extmark(buf, ns, row, painting.anchor.col, anchor)
             if painting.text and Painting.after(icon_space) > 1 then
               vim.api.nvim_buf_set_extmark(buf, ns, row, painting.anchor.end_col, {})
             end

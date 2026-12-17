@@ -59,13 +59,13 @@ T["edited переставляет метки только строк из от�
   local scenario = require("md_callouts.application.paint_buffer")
   scenario.full(p, KINDS, BUF)
   -- в двойнике marks третья строка — чужое состояние: правка её не касается и метка остаётся прежней
-  p.buffer.set({ "- ? a", "- ? b", "- ! c", "- ! d" })
+  p.buffer.set({ "- ? a", "- ! b", "- ? c", "- ! d" })
   scenario.edited(p, KINDS, BUF, { first = 0, last_old = 1, last_new = 1 })
   eq(env.calls.rescan[1], { first = 0, last_old = 1, last_new = 1 })
   eq(p.marks.dump(BUF)[0].group, "MdCalloutAsk")
-  -- ответ — first..max(last_new, first+1) = 0..1: вторая строка не переставлена, хоть текст в буфере уже иной
-  eq(p.marks.dump(BUF)[1].group, "MdCalloutBang")
-  eq(p.store.get(BUF):painting(1).kind.group, "MdCalloutAsk")
+  -- ответ — first..last_new = 0..1 вместе с last_new: третья строка не переставлена, хоть текст в буфере уже иной
+  eq(p.marks.dump(BUF)[2].group, "MdCalloutBang")
+  eq(p.store.get(BUF):painting(2).kind.group, "MdCalloutAsk")
 end
 
 T["edited после удаления хвоста просит порт переставить метки до конца буфера и дальше"] = function()

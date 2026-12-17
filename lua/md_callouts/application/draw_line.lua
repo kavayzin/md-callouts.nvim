@@ -5,7 +5,7 @@ local layout = require("md_callouts.domain.layout")
 local M = {}
 local H = {}
 
----Слоты раскладки одной записи символа в окне: сначала зазор (`layout.gap`), затем знаки записи (`Symbol.units`),
+---Слоты раскладки одной записи символа в окне: сначала зазор (`layout.gap`), затем знаки записи (`Symbol:units`),
 ---у каждого ширина в ячейках из порта окна.
 ---@param view md_callouts.ViewPort
 ---@param win integer
@@ -19,7 +19,7 @@ function H.slots(view, win, row, line, symbol)
   local gap = layout.gap(line, symbol.col)
   slots[1] =
     { col = gap.col, end_col = gap.end_col, cells = view.cells(win, row, gap.col, gap.end_col) }
-  for _, unit in ipairs(symbol.units) do
+  for _, unit in ipairs(symbol:units(line)) do
     slots[#slots + 1] = {
       col = unit.col,
       end_col = unit.end_col,
@@ -31,7 +31,7 @@ end
 
 ---Рисование строки в окне: якоря из меток → запись символа из строки буфера → вид по набору → ширины окна →
 ---раскладка домена → покрытия на холст. Слоты: зазор — `layout.gap`, затем
----`Symbol.units` записи; ширины — `ViewPort.cells`; клетка после иконки в раскладке — одна (прежний разделитель),
+---`Symbol:units` записи; ширины — `ViewPort.cells`; клетка после иконки в раскладке — одна (прежний разделитель),
 ---вторую при `icon_space` ставит адаптер меток (`Painting.after`, П-5). Ни снимка, ни своего кэша иконок: что нарисовано, определяют якоря
 ---и окно сейчас (два окна одного буфера рисуют каждое по себе).
 ---@param ports {buffer:md_callouts.BufferPort, marks:md_callouts.MarkPort, view:md_callouts.ViewPort, canvas:md_callouts.CanvasPort}

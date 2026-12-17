@@ -5,7 +5,7 @@
 ---по значению, а пересчёт после правки идёт до первой строки, где новое состояние равно старому.
 ---Правило скорости (П-2): состояние неизменно и переиспользуется. Строка, не меняющая состояние, возвращает тот
 ---же объект (`rawequal`), память под неё не выделяется; новый объект — только когда контейнеры или лист
----действительно сменились (`with_*`), а `equals` начинает с `rawequal`.
+---действительно сменились (`with_leaf`, `with`), а `equals` начинает с `rawequal`.
 ---Равенство контейнеров — по всем полям, включая `Container.empty`: два состояния с пустым и непустым пунктом
 ---различны (пустая строка после них закрывает один пункт и не закрывает другой).
 ---@class md_callouts.State
@@ -69,12 +69,14 @@ function State:with_leaf(leaf)
 end
 
 ---@param containers md_callouts.Container[]
----@return md_callouts.State  `self`, если контейнеры те же, иначе новое
-function State:with_containers(containers)
-  if same_containers(self.containers, containers) then
+---@param leaf md_callouts.Leaf|nil
+---@return md_callouts.State  `self`, если контейнеры и лист те же, иначе новое (неизменный массив контейнеров — общий)
+function State:with(containers, leaf)
+  local same = same_containers(self.containers, containers)
+  if same and same_leaf(self.leaf, leaf) then
     return self
   end
-  return State.new(containers, self.leaf)
+  return State.new(same and self.containers or containers, leaf)
 end
 
 ---@param other md_callouts.State

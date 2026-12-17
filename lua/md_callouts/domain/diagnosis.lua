@@ -64,7 +64,7 @@ function Diagnosis.of(snapshot, row, line, kinds)
   if painting then
     return setmetatable({ painting = painting, symbol = painting.anchor }, Diagnosis)
   end
-  local reason, symbol = why(snapshot.states[row + 1], line, kinds)
+  local reason, symbol = why(snapshot:state(row), line, kinds)
   return setmetatable({ reason = reason, symbol = symbol }, Diagnosis)
 end
 
