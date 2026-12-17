@@ -14,6 +14,7 @@ local Symbol = require("md_callouts.domain.symbol")
 ---@field group string   `MdCallout<имя>`
 ---@field icon string
 ---@field theme string   имя группы темы: не пусто, без пробелов; группа вида `default`-связана с ней
+---@field color integer|nil  цвет текста из настройки: запись `#rrggbb` (регистр любой) как число; `nil` — цвета нет, группа связана с темой
 ---@hsl value
 local Kind = {}
 Kind.__index = Kind
@@ -22,9 +23,10 @@ Kind.__index = Kind
 ---@param name string
 ---@param icon string
 ---@param theme string
+---@param color string|nil  запись `#rrggbb`; другое (имя цвета, `#rgb`, пустая строка, не строка) — отказ
 ---@return md_callouts.Kind|nil
----@return md_callouts.Refusal|nil err  путь из одного имени поля — `{ "symbol" }`, `{ "name" }`, `{ "icon" }` или `{ "theme" }`; `value` — полученное значение; `Kinds.build` дописывает спереди `"kinds"` и ключ; текст собирает interface
-function Kind.new(symbol, name, icon, theme)
+---@return md_callouts.Refusal|nil err  путь из одного имени поля — `{ "symbol" }`, `{ "name" }`, `{ "icon" }`, `{ "theme" }` или `{ "color" }`; `value` — полученное значение; `Kinds.build` дописывает спереди `"kinds"` и ключ; текст собирает interface
+function Kind.new(symbol, name, icon, theme, color)
   local ok, reason = Symbol.check(symbol)
   if not ok then
     return nil, Refusal.new({ "symbol" }, symbol, reason)
@@ -40,10 +42,17 @@ function Kind.new(symbol, name, icon, theme)
     return nil,
       Refusal.new({ "theme" }, theme, "тема — имя группы без пробелов")
   end
-  return setmetatable(
-    { symbol = symbol, name = name, group = "MdCallout" .. name, icon = icon, theme = theme },
-    Kind
-  )
+  if color ~= nil and (type(color) ~= "string" or not color:match("^#%x%x%x%x%x%x$")) then
+    return nil, Refusal.new({ "color" }, color, "цвет — запись #rrggbb")
+  end
+  return setmetatable({
+    symbol = symbol,
+    name = name,
+    group = "MdCallout" .. name,
+    icon = icon,
+    theme = theme,
+    color = color and tonumber(color:sub(2), 16),
+  }, Kind)
 end
 
 return Kind

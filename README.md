@@ -20,6 +20,8 @@ bin/check        # инструменты, формат, линтер, тест�
 | Символ — слово целиком; `\` перед пунктуацией ASCII — запись знака (`\+` — символ `+`) | `domain/symbol.lua` (`Symbol.read`) |
 | Набор видов: семь по умолчанию со связью с темой (`DiagnosticInfo`, `DiagnosticWarn`, `DiagnosticError`, `Comment`, `Identifier`, `String`, `DiagnosticHint`), поля переопределяются, `false` снимает вид | `domain/kinds.lua` (`Kinds.build`), поле `Kind.theme` |
 | Плагин молчит: ни `vim.notify`, ни `echo`; отказ настройки — ошибка вызова `setup` с понятным текстом | `interface/plugin.lua` (`setup`: `error(H.text(refusal), 0)`) |
+| Цвет вида — только `#rrggbb` (регистр любой), число; другая запись и лишний ключ вида — отказ `setup` | `domain/kind.lua` (`Kind.new`, поле `color`), `domain/kinds.lua` (`Kinds.build`) |
+| Вид с цветом: группа `{ fg }` без `default`, повтор на `ColorScheme`; без цвета — связь с темой с `default`; прежний цвет снимается `:highlight clear` | `infrastructure/highlights.lua` |
 | Настройка проверяется в `setup` и становится значениями домена | `domain/options.lua` (`Options.new`), вызов — `interface/plugin.lua` (`setup`) |
 | Пункт — выноска: грамматика CommonMark, не выноски (код, экранирование разметки, нет пробела), один автомат из трёх шагов | `domain/scan.lua` (`scan.line`) → `continue.lua`, `leaf_step.lua`, `opener.lua` (`Marker.read`) |
 | Позиция в строке — байт и столбец в клетках (таб — до кратного 4); частично съеденный таб — не код отступом; счёт клеток один | `domain/cells.lua`; столбец — в ответе `continue.containers` и параметрах `leaf_step.continue`, `opener.open` |
