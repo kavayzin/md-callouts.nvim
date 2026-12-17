@@ -1,18 +1,16 @@
 -- #7. :checkhealth md_callouts — OK на верной установке; ошибка с понятным текстом до setup и после
 -- отказа настройки; версия Neovim; соседи, которые рисуют на строках выносок. Отчёт — текст буфера
--- checkhealth. Проверка только читает: метки и опции после неё прежние.
+-- checkhealth (туда, куда его просили: в :messages плагин не пишет, К2 сверяют exam.hooks).
+-- Решения владельца 7810711940: до setup — «setup не вызван» (п. 2); неверный повторный setup после
+-- верного — прежняя настройка работает, а checkhealth показывает ошибку последнего вызова (п. 4).
+-- Проверка только читает: метки и опции после неё прежние.
+-- Быстрый срез (bin/check) — по кейсу на правило; полный объём — bin/exam (exam.full).
 local MiniTest = require("mini.test")
 local expect, eq = MiniTest.expect, MiniTest.expect.equality
-local child = require("exam.child").new()
+local exam = require("exam.child")
+local child = exam.new()
 
-local T = MiniTest.new_set({
-  hooks = {
-    pre_case = function()
-      child.boot(24, 120)
-    end,
-    post_once = child.stop,
-  },
-})
+local T = MiniTest.new_set({ hooks = exam.hooks(child, "case") })
 
 -- Текст отчёта :checkhealth md_callouts (буфер checkhealth закрывается после чтения).
 local function health()
@@ -71,46 +69,90 @@ local function open(lines)
   child.bo.filetype = "markdown"
 end
 
-T["верная установка: OK без ошибок, версия Neovim названа"] = function()
+local SNAP = [[
+  local marks = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) do
+    marks[#marks + 1] = vim.inspect(m, { newline = "", indent = "" })
+  end
+  return { marks = marks, wo = { vim.wo.conceallevel, vim.wo.concealcursor }, tick = vim.b.changedtick }
+]]
+
+T["до setup: ошибка «setup не вызван»"] = function()
   open({ "- ! a" })
+  check(ours(health()), { errors = 1, has = { "setup не вызван" } })
+end
+
+-- Отказ setup: текст отказа без префикса плагина — тот же, что видит пользователь при setup.
+local BAD = [[
+  local ok, err = pcall(require("md_callouts").setup, { kinds = { ["!"] = { name = "bad name" } } })
+  return ok and "" or tostring(err)
+]]
+
+local function refusal_core(err)
+  expect.no_equality(err, "")
+  return (err:gsub("^.-md_callouts[^%s]*%s*", ""))
+end
+
+T["отказ настройки: ошибка с текстом отказа; верный setup — OK; неверный после верного — прежняя настройка рисует, ошибка последнего вызова"] = function()
+  open({ "- ! a" })
+  local core = refusal_core(child.lua(BAD))
+  check(ours(health()), { errors = 1, has = { "name", core } })
+  child.setup()
+  check(ours(health()), { errors = 0, oks = true })
+  -- решение владельца п. 4: прежняя настройка работает — метки и иконка на месте, правка рисуется
+  local before = child.lua(SNAP)
+  eq(refusal_core(child.lua(BAD)), core)
+  eq(child.lua(SNAP), before)
+  check(ours(health()), { errors = 1, has = { core } })
+  if not exam.full then
+    return
+  end
+  child.api.nvim_buf_set_lines(0, 1, 1, false, { "- ? после отказа" })
+  vim.uv.sleep(require("exam.probe").SETTLE_MS)
+  local rows = child.lua([[
+    local rows = {}
+    for _, s in ipairs(require("exam.probe").projection(0)) do
+      local r = s:match("^C:(%d+):")
+      if r then rows[#rows + 1] = tonumber(r) end
+    end
+    return rows
+  ]])
+  eq(rows, { 0, 1 })
+end
+
+-- Верная установка и соседи. Соседи: быстрый срез — синтетический namespace на строке выноски и на обычной строке; полный —
+-- ещё и настоящий render-markdown.
+T["верная установка: OK без ошибок, версия Neovim названа, только чтение; соседи на строках выносок названы, на других — нет"] = function()
+  open({ "# Заголовок", "", "- ! купить молоко", "", "конец" })
   child.setup()
   local version = child.lua_get(
     "tostring(vim.version().major .. '.' .. vim.version().minor .. '.' .. vim.version().patch)"
   )
+  local before = child.lua(SNAP)
   check(ours(health()), { errors = 0, oks = true, has = { version } })
-end
-
-T["до setup: ошибка, которая называет setup"] = function()
-  open({ "- ! a" })
-  check(ours(health()), { errors = 1, has = { "setup" } })
-end
-
-T["отказ настройки: ошибка с текстом отказа setup; верный setup после — снова OK"] = function()
-  open({ "- ! a" })
-  local err = child.lua([[
-    local ok, err = pcall(require("md_callouts").setup, { kinds = { ["!"] = { name = "bad name" } } })
-    return ok and "" or tostring(err)
+  eq(child.lua(SNAP), before)
+  child.lua([[
+    local far = vim.api.nvim_create_namespace("exam_far_plugin")
+    vim.api.nvim_buf_set_extmark(0, far, 4, 0, { end_col = 1, hl_group = "Comment" })
   ]])
-  expect.no_equality(err, "")
-  local text = ours(health())
-  check(text, { errors = 1, has = { "name" } })
-  -- текст отказа setup без префикса плагина — тот же, что видит пользователь при setup
-  local core = err:gsub("^.-md_callouts[^%s]*%s*", "")
-  check(text, { errors = 1, has = { core } })
-  child.setup()
-  check(ours(health()), { errors = 0, oks = true })
-end
-
-T["соседи: render-markdown на строках выносок назван; без соседа — не назван"] = function()
-  open({ "# Заголовок", "", "- ! купить молоко", "", "конец" })
-  child.setup()
-  child.api.nvim_win_set_cursor(0, { 5, 0 })
   local plain = ours(health())
-  eq(plain:find("render-markdown", 1, true), nil)
+  eq(plain:find("exam_far_plugin", 1, true), nil)
+  child.lua([[
+    local near = vim.api.nvim_create_namespace("exam_near_plugin")
+    vim.api.nvim_buf_set_extmark(0, near, 2, 0, { end_col = 1, hl_group = "Comment" })
+  ]])
+  local near = ours(health())
+  check(near, { errors = 0, oks = true, has = { "exam_near_plugin" } })
+  eq(near:find("exam_far_plugin", 1, true), nil)
+  if not exam.full then
+    return
+  end
+  child.api.nvim_win_set_cursor(0, { 5, 0 })
+  eq(near:find("render-markdown", 1, true), nil)
   child.lua([[
     vim.opt.rtp:prepend(vim.fn.getcwd() .. "/.deps/render-markdown.nvim")
     vim.cmd("runtime! plugin/render-markdown.lua")
-    require("render-markdown").setup({})
+    require("render-markdown").setup({ debounce = 0 })
     vim.cmd("doautocmd FileType")
     local ns
     vim.wait(3000, function()
@@ -120,21 +162,6 @@ T["соседи: render-markdown на строках выносок назван
     end, 30)
   ]])
   check(ours(health()), { errors = 0, oks = true, has = { "render-markdown" } })
-end
-
-T["проверка только читает: метки всех namespace и опции окна прежние"] = function()
-  open({ "- ! a", "- ? b" })
-  child.setup()
-  local SNAP = [[
-    local marks = {}
-    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) do
-      marks[#marks + 1] = vim.inspect(m, { newline = "", indent = "" })
-    end
-    return { marks = marks, wo = { vim.wo.conceallevel, vim.wo.concealcursor }, tick = vim.b.changedtick }
-  ]]
-  local before = child.lua(SNAP)
-  ours(health())
-  eq(child.lua(SNAP), before)
 end
 
 return T
