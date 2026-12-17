@@ -7,15 +7,17 @@ local cells = require("md_callouts.domain.cells")
 ---Зазор после маркера: 1–4 клетки (клетки считает `cells`); пять и больше — содержимое начинается через одну клетку,
 ---остальное — отступ кода. Начало содержимого — позиция (`text_col`, столбец маркера + `width`); при частично
 ---съеденном табе `text_col` указывает на таб.
----Правило «может ли пункт перебить абзац» — здесь, а не в `opener`: пустой пункт не перебивает, упорядоченный
----с номером не 1 не перебивает (CommonMark 0.31.2, «List items»); поле `interrupts` — ответ.
+---Правило «может ли пункт перебить абзац» — здесь, а не в `opener`: пункт, у которого после маркера только пробелы,
+---табы, `\f` и `\v`, не перебивает, упорядоченный с номером не 1 не перебивает (CommonMark 0.31.2, «List items»);
+---поле `interrupts` — ответ. `\f` и `\v` здесь пустые, как у эталона (commonmark.js, `reNonSpace`), хотя такой пункт
+---не пуст (`empty` ложно: строка начинает в нём абзац).
 ---@class md_callouts.Marker
 ---@field col integer          первый байт маркера
 ---@field end_col integer      байт после маркера
 ---@field text_col integer     первый байт текста (после зазора); равен длине строки у пустого пункта
 ---@field width integer        клеток от маркера до содержимого: длина маркера + зазор (для `Container.item` — плюс отступ маркера, его прибавляет `opener.open`)
 ---@field empty boolean        после маркера только пробелы
----@field interrupts boolean   может перебить открытый абзац: пункт не пуст и номер упорядоченного — 1
+---@field interrupts boolean   может перебить открытый абзац: после маркера есть знак, кроме пробела, таба, `\f`, `\v`, и номер упорядоченного — 1
 ---@hsl value
 local Marker = {}
 Marker.__index = Marker
@@ -61,7 +63,7 @@ function Marker.read(line, col, column)
     text_col = empty and #line or text_col,
     width = len + gap,
     empty = empty,
-    interrupts = first and not empty,
+    interrupts = first and line:find("[^ \t\f\v]", end_col + 1) ~= nil,
   }, Marker)
 end
 
