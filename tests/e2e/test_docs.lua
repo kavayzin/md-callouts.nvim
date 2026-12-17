@@ -143,8 +143,9 @@ local function callouts(items)
     local out = {}
     for _, s in ipairs(...) do
       vim.cmd("enew")
-      vim.api.nvim_buf_set_lines(0, 0, -1, false, { "- " .. s .. " x" })
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { "- " .. s .. " x", "" })
       vim.bo.filetype = "markdown"
+      vim.cmd("normal! G") -- на строке курсора иконка снята по умолчанию (#4)
       local id = vim.api.nvim_get_namespaces().md_callouts
       local anchor, group = false, nil
       local found = id and vim.api.nvim_buf_get_extmarks(0, id, { 0, 0 }, { 0, -1 }, { details = true }) or {}

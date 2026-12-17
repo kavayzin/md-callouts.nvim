@@ -80,6 +80,18 @@ T["верная установка: OK без ошибок, версия Neovim 
   check(ours(health()), { errors = 0, oks = true, has = { version } })
 end
 
+T["цвет вида при выключенном termguicolors: предупреждение, при включённом — нет"] = function()
+  open({ "- ! a" })
+  child.setup({ kinds = { ["!"] = { color = "#ff0000" } } })
+  child.o.termguicolors = false
+  local text = ours(health())
+  check(text, { errors = 0, has = { "WARNING", "termguicolors", "Important" } })
+  child.o.termguicolors = true
+  text = ours(health())
+  check(text, { errors = 0, oks = true })
+  eq(text:find("termguicolors", 1, true), nil)
+end
+
 T["до setup: ошибка, которая называет setup"] = function()
   open({ "- ! a" })
   check(ours(health()), { errors = 1, has = { "setup" } })

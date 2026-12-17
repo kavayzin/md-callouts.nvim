@@ -132,7 +132,9 @@ T["строка lazy.nvim из README: плагин грузится в FileType
   eq(child.lua_get("_G.__lazy.loads"), 0)
   -- первый буфер: плагин грузится в его FileType; следующий: другой маркер и символ
   for i, doc in ipairs({ { "- ! a", "!", "- ", " a" }, { "1. ? b", "?", "1. ", " b" } }) do
-    local buf = open({ doc[1] })
+    -- курсор уходит на пустую строку: на своей строке курсора иконка снята по умолчанию (#4)
+    local buf = open({ doc[1], "" })
+    child.cmd("normal! G")
     eq(child.lua_get("_G.__lazy.loads"), 1)
     -- К3, К4: якорь на записи символа, цвет вида — от маркера до конца строки, по одной метке
     local m = marks(buf)
