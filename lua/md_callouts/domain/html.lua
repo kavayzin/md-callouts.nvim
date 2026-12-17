@@ -13,30 +13,75 @@ do
   BLOCK[w] = true
 end
 local CLOSE = { nil, "-->", "?>", ">", "]]>" }
+-- Пробелы эталона длиннее байта (UTF-8): U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF.
+local WIDE = {
+  ["\194\160"] = true,
+  ["\225\154\128"] = true,
+  ["\226\128\168"] = true,
+  ["\226\128\169"] = true,
+  ["\226\128\175"] = true,
+  ["\226\129\159"] = true,
+  ["\227\128\128"] = true,
+  ["\239\187\191"] = true,
+}
+for b = 128, 138 do
+  WIDE["\226\128" .. string.char(b)] = true
+end
 
----Полный открывающий или закрывающий тег, после него до конца строки — только пробелы (вид 7).
+---Пробелы в HTML-теге — единственное место их класса (виды 1, 6 и 7): как у эталона commonmark.js (JS `\s`) —
+---пробел, таб, `\v`, `\f` и пробелы Юникода (`WIDE`). `\r` — обычный знак (эталон видит его U+0001, Э-8), `\n` в
+---строке буфера — это NUL (у эталона U+FFFD): не пробелы.
+---@param s string
+---@param i integer  байт (с 1), с которого идут пробелы
+---@return integer  байт после них (`i`, если пробела нет)
+---@hsl pure
+local function spaces(s, i)
+  while true do
+    local b = s:byte(i)
+    if b == 32 or b == 9 or b == 11 or b == 12 then
+      i = i + 1
+    elseif WIDE[s:sub(i, i + 1)] then
+      i = i + 2
+    elseif WIDE[s:sub(i, i + 2)] then
+      i = i + 3
+    else
+      return i
+    end
+  end
+end
+
+---Полный открывающий или закрывающий тег, после него до конца строки — только пробелы (вид 7). Значение атрибута
+---без кавычек — без знаков `\0`–пробел, как у эталона.
 ---@param s string  строка с `<`
 ---@return boolean
 ---@hsl pure
 local function whole_tag(s)
-  if s:sub(1, 2) == "</" then
-    return s:match("^</%a[%w%-]*%s*>%s*$") ~= nil
-  end
-  local i = s:match("^<%a[%w%-]*()")
+  local close = s:match("^</%a[%w%-]*()")
+  local i = close or s:match("^<%a[%w%-]*()")
   if not i then
     return false
   end
-  while true do
-    local j = s:match("^%s+[%a_:][%w_:%.%-]*()", i)
-    if not j then
+  while not close do -- атрибуты открывающего тега: пробелы, имя, значение по желанию
+    local j = spaces(s, i)
+    local k = j > i and s:match("^[%a_:][%w_:%.%-]*()", j)
+    if not k then
       break
     end
-    i = s:match("^%s*=%s*[^%s\"'=<>`]+()", j)
-      or s:match("^%s*=%s*'[^']*'()", j)
-      or s:match('^%s*=%s*"[^"]*"()', j)
-      or j
+    i = k
+    local v = spaces(s, k)
+    if s:sub(v, v) == "=" then
+      v = spaces(s, v + 1)
+      i = s:match("^[^\"'=<>`%z\1- ]+()", v)
+        or s:match("^'[^']*'()", v)
+        or s:match('^"[^"]*"()', v)
+        or k
+    end
   end
-  return s:match("^%s*/?>%s*$", i) ~= nil
+  i = spaces(s, i)
+  if not close and s:sub(i, i) == "/" then
+    i = i + 1
+  end
+  return s:sub(i, i) == ">" and spaces(s, i + 1) > #s
 end
 
 ---Начало HTML-блока (условия 1–7 CommonMark 0.31.2): `<script`, `<pre`, `<style`, `<textarea`; `<!--`; `<?`; `<!X`;
@@ -52,7 +97,12 @@ function M.start(line, col, in_paragraph)
   local s = line:sub(col + 1)
   local low = s:lower()
   local name = low:match("^<(%a+)")
-  if name and RAW[name] and low:sub(#name + 2, #name + 2):match("^[%s>]?$") then
+  local after = name and #name + 2
+  if
+    name
+    and RAW[name]
+    and (after > #low or low:sub(after, after) == ">" or spaces(low, after) > after)
+  then
     return 1
   end
   if low:sub(1, 4) == "<!--" then
@@ -68,7 +118,7 @@ function M.start(line, col, in_paragraph)
     return 5
   end
   local tag, rest = low:match("^</?(%a%w*)(.*)$")
-  if tag and BLOCK[tag] and (rest == "" or rest:match("^%s") or rest:match("^/?>")) then
+  if tag and BLOCK[tag] and (rest == "" or spaces(rest, 1) > 1 or rest:match("^/?>")) then
     return 6
   end
   if not in_paragraph and whole_tag(s) then

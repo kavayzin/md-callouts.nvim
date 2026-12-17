@@ -90,6 +90,7 @@ require("md_callouts").setup({
 | Пустая строка сразу после пустого пункта закрывает его; признак снимает первый потомок | `domain/container.lua` (`Container.empty`, `Container:filled`), `domain/continue.lua`, `domain/opener.lua` |
 | Ширина пункта — от конца префикса родителей, а не от начала строки | `domain/container.lua` (`Container.width`), `domain/marker.lua` (`Marker.width`) |
 | Знаки начала блока и конец HTML-блока 1–5 — по одному месту | `domain/starts.lua` (`starts.can_open`: `opener.open` и быстрый путь `scan.line`), `domain/html.lua` (`html.ends`: начало и продолжение) |
+| Пробелы в HTML-теге (виды 1, 6, 7) — как у commonmark.js: пробел, таб, `\v`, `\f`, пробелы Юникода; `\r` — обычный знак | `domain/html.lua` (`spaces`) |
 | Форма состояния автомата: контейнеры и лист; неизменное состояние переиспользуется | `domain/state.lua`, `domain/container.lua`, `domain/leaf.lua` |
 | Цвет — от маркера до конца строки, продолжение — от текста; приоритет ниже tree-sitter | `domain/painting.lua` (поле `color`), считает `scan.line`; приоритет — `infrastructure/marks.lua` |
 | Закон префикса: состояние строки r зависит от строк 1..r; пересчёт до схождения; ответ — строки, метки которых переставить (правка в конце текста даёт пустой отрезок «до конца буфера») | `domain/state.lua` (`State:equals`), `domain/snapshot.lua` (`Snapshot:rescan`) |
