@@ -11,10 +11,11 @@ local M = {}
 ---названные чистые функции: `continue.containers` (продолжение контейнеров; ответ — байт и столбец), `leaf_step.continue`
 ---(лист; зовётся, когда продолжились все контейнеры), `opener.open` (начало блока, пункт списка через
 ---`Marker.read`, выноска; получает открытый лист и `matched`, поэтому знает, ленива ли строка). `scan.line`
----только вызывает их по порядку и собирает состояние через `State:with_*`: замыканий и таблиц на строку не
----заводит. Быстрый путь (П-2): все контейнеры продолжились, `starts.can_open` ложно и либо лист — абзац (строка
----его продолжает: состояние то же, раскраска — `opener.continues`), либо листа нет и строка пуста (состояние то
----же, раскраски нет); `opener.open` не зовут. Непустая строка без листа начинает абзац — это уже `opener.open`.
+---только вызывает их по порядку и собирает состояние через `State:with_leaf` и `State:with` (контейнеры и лист
+---разом: одно новое состояние, а не два): замыканий и таблиц на строку не заводит. Быстрый путь (П-2): все
+---контейнеры продолжились, `starts.can_open` ложно и либо лист — абзац (строка его продолжает: состояние то же,
+---раскраска — `opener.continues`), либо листа нет и строка пуста (состояние то же, раскраски нет); `opener.open`
+---не зовут. Непустая строка без листа начинает абзац — это уже `opener.open`.
 ---Строка без смены состояния возвращает `state` тем же объектом: и по быстрому пути, и по ответу `opener.open`
 ---«те же значения — абзац продолжен».
 ---@param state md_callouts.State
@@ -45,10 +46,7 @@ function M.line(state, line, kinds)
   end
   local next_containers, next_leaf, painting =
     opener.open(containers, matched, leaf, line, col, column, kinds)
-  if rawequal(next_containers, containers) and rawequal(next_leaf, state.leaf) then
-    return state, painting
-  end
-  return state:with_containers(next_containers):with_leaf(next_leaf), painting
+  return state:with(next_containers, next_leaf), painting
 end
 
 return M
