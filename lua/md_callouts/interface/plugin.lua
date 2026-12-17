@@ -20,6 +20,8 @@ local M = {}
 ---`Refusal` (путь, значение, правило) → «md_callouts: kinds[<vim.inspect ключа>].icon: <vim.inspect значения> — правило»
 ---(П-3: запись значения — `vim.inspect`, второй записи в домене нет). Повторный `setup`, повторный FileType и
 ---`:Lazy reload` идемпотентны: автокоманд, подписок и меток не прибавляется. Без `setup` ничего не рисуется.
+---Выгрузка буфера: автокоманда `BufUnload` в той же группе снимает метки и снимок (`paint_buffer.clear`) — снимок
+---мёртвого буфера в памяти не остаётся ни до `disable`, ни после.
 ---@param opts table|nil
 ---@hsl command
 function M.setup(opts)

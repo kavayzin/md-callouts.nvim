@@ -24,7 +24,7 @@ Kind.__index = Kind
 ---@param icon string
 ---@param theme string
 ---@return md_callouts.Kind|nil
----@return md_callouts.Refusal|nil err  путь `{ "symbol" }`, `{ "name" }`, `{ "icon" }` или `{ "theme" }`; текст собирает interface
+---@return md_callouts.Refusal|nil err  путь из одного имени поля — `{ "symbol" }`, `{ "name" }`, `{ "icon" }` или `{ "theme" }`; `value` — полученное значение; `Kinds.build` дописывает спереди `"kinds"` и ключ; текст собирает interface
 function Kind.new(symbol, name, icon, theme)
   error("не сделано: шаг 1", 0)
 end
