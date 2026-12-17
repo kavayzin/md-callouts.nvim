@@ -1,22 +1,32 @@
--- Цвет вида в настройке (#6): у вида есть цвет текста `color = "#rrggbb"`. Верный цвет — цвет текста
--- выноски на экране, и `:colorscheme` его не теряет; вид без цвета — как в #2 (группа MdCallout<Имя>
--- с default = true); неверный цвет или лишний ключ вида — отказ setup с понятным текстом, без меток.
--- Соседи не теряют своих цветов на тех же строках.
+-- Цвет вида в настройке (#6): у вида есть цвет текста `color = "#rrggbb"`. Верный цвет — цвет выноски на
+-- экране (текст и иконка), и `:colorscheme` его не теряет; цвет из настройки главнее темы при любом порядке
+-- загрузки (решение владельца 7810351446, п. 1: вариант A); вид без цвета — как в #2 (группа
+-- MdCallout<имя> с default = true, тема сильнее); неверный цвет или лишний ключ вида — отказ setup с понятным
+-- текстом, без меток. Соседи не теряют своих цветов на тех же строках.
+-- Договор экрана — К3 и К4 (`tests/exam/probe.lua`): иконку рисует окно (рисование по окну), её видно только на
+-- экране; в буфере — якорь записи символа и метка цвета. Иконку тест берёт с экрана, группу — из метки цвета.
+-- Быстрый срез — один кейс на правило; полный объём (все темы, все виды повторного setup) — bin/exam.
 local MiniTest = require("mini.test")
-local expect, eq = MiniTest.expect, MiniTest.expect.equality
-local child = require("exam.child").new()
+local eq = MiniTest.expect.equality
+local exam = require("exam.child")
+local child = exam.new()
+
+local function boot()
+  child.boot(20, 40)
+  child.o.termguicolors = true
+end
 
 local T = MiniTest.new_set({
   hooks = {
-    pre_case = function()
-      child.boot(10, 40)
-      child.o.termguicolors = true
+    pre_case = boot,
+    post_case = function()
+      child.assert_clean()
     end,
     post_once = child.stop,
   },
 })
 
-local RED, GREEN = 0xff5555, 0x50fa7b
+local RED, GREEN, TEAL = 0xff5555, 0x50fa7b, 0x00a0a0
 
 -- Строки буфера: выноска «!» и выноска «?», обычный пункт, строка соседа.
 local LINES = { "- ! abc def", "- ? ghi jkl", "- plain item", "neighbour text" }
@@ -30,9 +40,15 @@ local function setup(kinds)
   child.lua([[require("md_callouts").setup({ kinds = ... })]], { kinds })
 end
 
--- Предпосылка кейсов с pcall: без неё отказ «нет функции» неотличим от отказа настройки.
-local function has_setup()
-  eq(child.lua_get([[type(require("md_callouts").setup)]]), "function")
+-- Отказ setup: { ok, err }.
+local function try(kinds)
+  return child.lua(
+    [[
+    local ok, err = pcall(require("md_callouts").setup, { kinds = ... })
+    return { ok = ok, err = tostring(err) }
+  ]],
+    { kinds }
+  )
 end
 
 local function marks()
@@ -49,11 +65,26 @@ local function fg(name)
   )
 end
 
--- Цвет ячейки экрана как его видит пользователь: атрибут ячейки (строка, столбец с 1 — позиция
--- в буфере) сравнивается с атрибутами опорных ячеек в своём окне, крашенных группами ExamRef = { fg }
--- и ExamRefDefault = { fg, default = true } (или копией группы, если вместо числа дано её имя).
--- Флаг default входит в атрибут ячейки, хотя на экране не виден (опыт research #6: равный fg,
--- атрибуты 64 и 65), — поэтому опор две. Цвет опоры задаёт тест, не плагин.
+-- Группа метки цвета строки lnum (К4): метка цвета — в буфере, это договор ядра.
+local function color_group(lnum)
+  return child.lua(
+    [[
+    local id = vim.api.nvim_get_namespaces().md_callouts
+    if not id then return false end
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, id, { ... - 1, 0 }, { ... - 1, -1 }, { details = true })) do
+      if m[4].hl_group then return m[4].hl_group end
+    end
+    return false
+  ]],
+    { lnum }
+  )
+end
+
+-- Цвет ячейки экрана как его видит пользователь: атрибут ячейки (строка, столбец с 1 — позиция в буфере)
+-- сравнивается с атрибутами опорных ячеек в своём окне, крашенных группами ExamRef = { fg } и
+-- ExamRefDefault = { fg, default = true } (или копией группы, если вместо числа дано её имя). Флаг default
+-- входит в атрибут ячейки, хотя на экране не виден (опыт research #6: равный fg, атрибуты 64 и 65), — поэтому
+-- опор две. Цвет опоры задаёт тест, не плагин. Ответ: { same, cell } — совпал ли цвет и что в ячейке.
 local function looks_like(lnum, col, color)
   return child.lua(
     [[
@@ -73,7 +104,7 @@ local function looks_like(lnum, col, color)
       local rns = vim.api.nvim_create_namespace("exam_ref")
       vim.api.nvim_buf_set_extmark(ref, rns, 0, 0, { end_col = 3, hl_group = "ExamRef" })
       vim.api.nvim_buf_set_extmark(ref, rns, 1, 0, { end_col = 3, hl_group = "ExamRefDefault" })
-      vim.cmd("botright split")
+      vim.cmd("botright 3split")
       vim.api.nvim_win_set_buf(0, ref)
       vim.api.nvim_set_current_win(win)
     end
@@ -93,118 +124,148 @@ local function looks_like(lnum, col, color)
   )
 end
 
--- Текст выноски «!» (строка 1, «abc» с байта 4) и «?» (строка 2) на экране.
-local function screen_colors(c1, c2)
-  return { bang = looks_like(1, 5, c1).same, ask = looks_like(2, 5, c2).same }
+-- Выноска строки lnum на экране (курсор не на ней): иконка на месте символа (столбец 3) и текст (столбец 5)
+-- в цвете color. Иконка — ячейка экрана, а не метка (К3: рисование по окну).
+local function looks(lnum, color)
+  local icon, text = looks_like(lnum, 3, color), looks_like(lnum, 5, color)
+  return { icon = icon.cell, icon_colored = icon.same, text_colored = text.same }
 end
 
-T["цвет из настройки — цвет текста выноски на экране, у каждого вида свой"] = function()
+local function park_cursor()
+  child.api.nvim_win_set_cursor(0, { 4, 0 })
+end
+
+local BOTH = {
+  ["!"] = { name = "Bang", icon = "B", color = "#ff5555" },
+  ["?"] = { name = "Ask", icon = "A", color = "#50FA7B" },
+}
+
+T["цвет из настройки — цвет иконки и текста выноски на экране, у каждого вида свой"] = function()
   open()
-  setup({
-    ["!"] = { name = "Bang", icon = "B", color = "#ff5555" },
-    ["?"] = { name = "Ask", icon = "A", color = "#50FA7B" },
-  })
-  eq(screen_colors(RED, GREEN), { bang = true, ask = true })
+  setup(BOTH)
+  park_cursor()
+  eq(looks(1, RED), { icon = "B", icon_colored = true, text_colored = true })
+  eq(looks(2, GREEN), { icon = "A", icon_colored = true, text_colored = true })
+  eq({ fg("MdCalloutBang"), fg("MdCalloutAsk") }, { RED, GREEN })
   -- обычный пункт цвета вида не получает
   eq(looks_like(3, 3, RED).same, false)
 end
 
--- Смена темы: :colorscheme сбрасывает группы (`:hi clear`) и шлёт ColorScheme.
+-- Смена темы: :colorscheme сбрасывает группы (`:hi clear`) и шлёт ColorScheme. Быстрый срез — одна тема.
 local SCHEMES = {
   { "colorscheme habamax", "colorscheme habamax" },
   { "colorscheme default", "colorscheme default" },
   { "highlight clear и ColorScheme", "highlight clear | doautocmd ColorScheme" },
 }
 
-for _, s in ipairs(SCHEMES) do
-  T["после " .. s[1] .. " цвет из настройки на экране тот же"] = function()
-    open()
-    setup({
-      ["!"] = { name = "Bang", icon = "B", color = "#ff5555" },
-      ["?"] = { name = "Ask", icon = "A", color = "#50fa7b" },
-    })
-    eq(screen_colors(RED, GREEN), { bang = true, ask = true })
-    child.cmd(s[2])
-    eq(screen_colors(RED, GREEN), { bang = true, ask = true })
-    eq({ fg("MdCalloutBang"), fg("MdCalloutAsk") }, { RED, GREEN })
-    -- и после второй смены темы подряд
-    child.cmd(s[2])
-    eq(screen_colors(RED, GREEN), { bang = true, ask = true })
+for i, s in ipairs(SCHEMES) do
+  if exam.full or i == 1 then
+    T["после " .. s[1] .. " цвет из настройки на экране тот же"] = function()
+      open()
+      setup(BOTH)
+      park_cursor()
+      for _ = 1, 2 do -- и после второй смены темы подряд
+        child.cmd(s[2])
+        eq(looks(1, RED), { icon = "B", icon_colored = true, text_colored = true })
+        eq(looks(2, GREEN), { icon = "A", icon_colored = true, text_colored = true })
+        eq({ fg("MdCalloutBang"), fg("MdCalloutAsk") }, { RED, GREEN })
+      end
+    end
   end
 end
 
-T["вид без цвета — как в #2: группа с default = true, заданная пользователем раньше сильнее"] = function()
-  child.api.nvim_set_hl(0, "MdCalloutAsk", { fg = 0x123456 })
-  open()
-  setup({
+-- Тема examtheme (каталог colors/ во временном каталоге в runtimepath): `hi clear`, затем свои цвета
+-- обеим группам видов — MdCalloutBang синим, MdCalloutAsk бирюзовым.
+local THEME = [[
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. "/colors", "p")
+  vim.fn.writefile({
+    "vim.cmd('highlight clear')",
+    "vim.g.colors_name = 'examtheme'",
+    "vim.api.nvim_set_hl(0, 'MdCalloutBang', { fg = 0x0000ff })",
+    "vim.api.nvim_set_hl(0, 'MdCalloutAsk', { fg = 0x00a0a0 })",
+  }, dir .. "/colors/examtheme.lua")
+  vim.opt.runtimepath:append(dir)
+]]
+
+-- Решение владельца 7810351446, п. 1 (вариант A): вид с color определяет свою группу без default и повторяет
+-- её на каждом ColorScheme — тема и порядок загрузки цвета из настройки не меняют. Вид без цвета — как в #2:
+-- default = true, цвет темы сильнее.
+T["цвет из настройки главнее темы при любом порядке загрузки; вид без цвета берёт цвет темы"] = function()
+  local kinds = {
     ["!"] = { name = "Bang", icon = "B", color = "#ff5555" },
     ["?"] = { name = "Ask", icon = "A" },
-  })
-  eq(screen_colors(RED, 0x123456), { bang = true, ask = true })
-  -- после смены темы вид без цвета снова определён (default = true), вид с цветом — свой цвет
-  child.cmd("colorscheme habamax")
-  expect.no_equality(next(child.api.nvim_get_hl(0, { name = "MdCalloutAsk", link = false })), nil)
-  eq(screen_colors(RED, "MdCalloutAsk"), { bang = true, ask = true })
-  eq(fg("MdCalloutAsk") ~= RED, true)
+  }
+  local got = {}
+  for _, order in ipairs({ "тема до setup", "тема после setup" }) do
+    if order == "тема после setup" then
+      boot()
+    end
+    child.lua(THEME)
+    open()
+    if order == "тема до setup" then
+      child.cmd("colorscheme examtheme")
+      setup(kinds)
+    else
+      setup(kinds)
+      child.cmd("colorscheme examtheme")
+    end
+    park_cursor()
+    got[order] = { bang = fg("MdCalloutBang"), ask = fg("MdCalloutAsk"), screen = looks(1, RED) }
+    eq(looks(2, TEAL), { icon = "A", icon_colored = true, text_colored = true })
+  end
+  local want =
+    { bang = RED, ask = TEAL, screen = { icon = "B", icon_colored = true, text_colored = true } }
+  eq(got, { ["тема до setup"] = want, ["тема после setup"] = want })
 end
 
 T["только цвет у вида по умолчанию: группа и иконка прежние, цвет — заданный"] = function()
   open()
   child.lua([[require("md_callouts").setup()]])
-  local before = child.lua([[
-    local id = vim.api.nvim_get_namespaces().md_callouts
-    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, id, { 0, 0 }, { 0, -1 }, { details = true })) do
-      if m[4].virt_text then return m[4].virt_text[#m[4].virt_text] end
-    end
-  ]])
+  park_cursor()
+  local before = { group = color_group(1), icon = looks_like(1, 3, 0).cell }
   setup({ ["!"] = { color = "#ff5555" } })
-  local after = child.lua([[
-    local id = vim.api.nvim_get_namespaces().md_callouts
-    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, id, { 0, 0 }, { 0, -1 }, { details = true })) do
-      if m[4].virt_text then return m[4].virt_text[#m[4].virt_text] end
-    end
-  ]])
-  eq(after, before)
-  eq(fg(before[2]), RED)
-  eq(looks_like(1, 5, RED).same, true)
+  eq({ group = color_group(1), icon = looks_like(1, 3, 0).cell }, before)
+  eq(fg(before.group), RED)
+  eq(looks(1, RED), { icon = before.icon, icon_colored = true, text_colored = true })
 end
 
--- Итог setup зависит только от последней настройки: вид, у которого цвет убрали, — такой же, как
--- после первого setup без цвета (иконка, её группа, связь группы и default, вид на экране).
-local function bang_group()
-  return child.lua([[
-    local id = vim.api.nvim_get_namespaces().md_callouts
-    local icon
-    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, id, { 0, 0 }, { 0, -1 }, { details = true })) do
-      if m[4].virt_text then icon = m[4].virt_text[#m[4].virt_text] end
-    end
-    return { icon = icon, def = icon and vim.api.nvim_get_hl(0, { name = icon[2] }) }
-  ]])
+-- Итог setup зависит только от последней настройки: вид, у которого цвет убрали, — такой же, как после
+-- первого setup без цвета: группа метки цвета, её определение (связь и default) и иконка на экране.
+local function bang_state()
+  park_cursor()
+  local group = color_group(1)
+  return {
+    group = group,
+    def = group and child.api.nvim_get_hl(0, { name = group }) or false,
+    icon = looks_like(1, 3, 0).cell,
+  }
 end
 
-for _, kind in ipairs({
-  { name = "Bang", icon = "B" },
-  { name = "Bang" },
-  {},
-}) do
-  T["повторный setup без цвета снимает цвет прошлой настройки: " .. vim.inspect(
-    kind,
-    { newline = "" }
-  )] = function()
-    open()
-    child.lua([[require("md_callouts").setup()]])
-    setup({ ["!"] = kind })
-    local fresh = bang_group()
-    child.boot(10, 40)
-    child.o.termguicolors = true
-    open()
-    child.lua([[require("md_callouts").setup()]])
-    local with = vim.deepcopy(kind)
-    with.color = "#ff5555"
-    setup({ ["!"] = with })
-    setup({ ["!"] = kind })
-    eq(bang_group(), fresh)
-    eq(looks_like(1, 5, RED).same, false)
+-- Первым — `{}`: только он ловит сброс `nvim_set_hl(g, {})` после связи (опыт research #6), он и в быстром срезе.
+local AGAIN = { {}, { name = "Bang", icon = "B" }, { name = "Bang" } }
+
+for i, kind in ipairs(AGAIN) do
+  if exam.full or i == 1 then
+    T["повторный setup без цвета снимает цвет прошлой настройки: " .. vim.inspect(
+      kind,
+      { newline = "" }
+    )] = function()
+      open()
+      child.lua([[require("md_callouts").setup()]])
+      setup({ ["!"] = kind })
+      local fresh = bang_state()
+      boot()
+      open()
+      child.lua([[require("md_callouts").setup()]])
+      local with = vim.deepcopy(kind)
+      with.color = "#ff5555"
+      setup({ ["!"] = with })
+      eq(fg(color_group(1)), RED) -- предпосылка: цвет был
+      setup({ ["!"] = kind })
+      eq(bang_state(), fresh)
+      eq(looks_like(1, 5, RED).same, false)
+    end
   end
 end
 
@@ -212,11 +273,12 @@ T["повторный setup с другим цветом — новый цвет
   open()
   setup({ ["!"] = { name = "Bang", icon = "B", color = "#ff5555" } })
   setup({ ["!"] = { name = "Bang", icon = "B", color = "#50fa7b" } })
-  eq(looks_like(1, 5, GREEN).same, true)
+  park_cursor()
+  eq(looks(1, GREEN), { icon = "B", icon_colored = true, text_colored = true })
 end
 
--- Неверная запись цвета. Neovim сам принял бы "" (сброс цвета), "NONE", "fg" и имена цветов —
--- поэтому правило «верный цвет» не отдаётся Neovim (опыт research #6).
+-- Неверная запись цвета (решение владельца 7810351446, п. 3). Neovim сам принял бы "" (сброс цвета), "NONE",
+-- "fg" и имена цветов — поэтому правило «верный цвет» не отдаётся Neovim (опыт research #6).
 local BAD_COLORS = {
   "#ff55",
   "#f55",
@@ -241,69 +303,48 @@ local BAD_COLORS = {
   { "#ff5555" },
 }
 
-T["неверный цвет — отказ setup с понятным текстом, без меток и без цвета"] = MiniTest.new_set(
-  {
-    parametrize = vim.tbl_map(function(c)
-      return { c }
-    end, BAD_COLORS),
-  },
-  {
-    test = function(color)
-      has_setup()
-      open()
-      local res = child.lua(
-        [[
-      local ok, err = pcall(require("md_callouts").setup, {
-        kinds = { ["!"] = { name = "Bang", icon = "B", color = ... } },
-      })
-      return { ok = ok, err = tostring(err) }
-    ]],
-        { color }
-      )
-      eq(res.ok, false)
-      for _, part in ipairs({ "md_callouts", "color", vim.inspect(color) }) do
-        eq({ part = part, found = res.err:find(part, 1, true) ~= nil, err = res.err }, {
-          part = part,
-          found = true,
-          err = res.err,
-        })
-      end
-      eq(marks(), 0)
-      eq(fg("MdCalloutBang"), false)
-    end,
-  }
-)
+-- Отказ — до первой метки и группы; в конце — предпосылка: тот же вид с верным цветом принят (иначе отказ
+-- мог прийти от «лишнего ключа color» ядра без #6, а не от записи цвета).
+T["неверный цвет — отказ setup с текстом md_callouts, color и значением; без меток и без цвета"] = function()
+  open()
+  for _, color in ipairs(BAD_COLORS) do
+    local res = try({ ["!"] = { name = "Bang", icon = "B", color = color } })
+    local text = {}
+    for _, part in ipairs({ "md_callouts", "color", vim.inspect(color) }) do
+      text[part] = res.err:find(part, 1, true) ~= nil
+    end
+    eq({ color = color, ok = res.ok, text = text, marks = marks(), fg = fg("MdCalloutBang") }, {
+      color = color,
+      ok = false,
+      text = { md_callouts = true, color = true, [vim.inspect(color)] = true },
+      marks = 0,
+      fg = false,
+    })
+  end
+  eq(try({ ["!"] = { name = "Bang", icon = "B", color = "#ff5555" } }).ok, true)
+  eq(fg("MdCalloutBang"), RED)
+end
 
--- Ключи вида — name, icon, color. Фон и заливку друг не просил (#6): это лишние ключи, как и опечатка.
+-- Ключи вида — name, icon, theme (#2) и color. Фон и заливку друг не просил (#6): это лишние ключи, как и
+-- опечатка. В конце — предпосылка: вид без лишнего ключа принят (иначе отказ мог прийти от color).
 local EXTRA_KEYS = { "bg", "fill", "background", "colour", "fg", "hl" }
 
-T["лишний ключ вида — отказ setup с именем ключа"] = MiniTest.new_set(
-  {
-    parametrize = vim.tbl_map(function(k)
-      return { k }
-    end, EXTRA_KEYS),
-  },
-  {
-    test = function(key)
-      has_setup()
-      open()
-      local res = child.lua(
-        [[
-      local key = ...
-      local kind = { name = "Bang", icon = "B", color = "#ff5555" }
-      kind[key] = "#000000"
-      local ok, err = pcall(require("md_callouts").setup, { kinds = { ["!"] = kind } })
-      return { ok = ok, err = tostring(err) }
-    ]],
-        { key }
-      )
-      eq(res.ok, false)
-      expect.no_equality(res.err:find("md_callouts", 1, true), nil)
-      expect.no_equality(res.err:find(key, 1, true), nil)
-      eq(marks(), 0)
-    end,
-  }
-)
+T["лишний ключ вида — отказ setup с именем ключа, без меток"] = function()
+  open()
+  for _, key in ipairs(EXTRA_KEYS) do
+    local kind = { name = "Bang", icon = "B", color = "#ff5555" }
+    kind[key] = "#000000"
+    local res = try({ ["!"] = kind })
+    eq({
+      key = key,
+      ok = res.ok,
+      named = res.err:find(key, 1, true) ~= nil,
+      ours = res.err:find("md_callouts", 1, true) ~= nil,
+      marks = marks(),
+    }, { key = key, ok = false, named = true, ours = true, marks = 0 })
+  end
+  eq(try({ ["!"] = { name = "Bang", icon = "B", color = "#ff5555" } }).ok, true)
+end
 
 T["соседи не теряют своих цветов на тех же строках и после смены темы"] = function()
   open()
@@ -315,6 +356,7 @@ T["соседи не теряют своих цветов на тех же ст�
       vim.api.nvim_buf_set_extmark(0, ns, row, 0, { virt_text = { { "<<", "OtherGroup" } }, virt_text_pos = "eol" })
     end
   ]])
+  park_cursor()
   local function cells()
     return child.lua([[
       vim.cmd("redraw!")
@@ -328,10 +370,7 @@ T["соседи не теряют своих цветов на тех же ст�
     ]])
   end
   local before = cells()
-  setup({
-    ["!"] = { name = "Bang", icon = "B", color = "#ff5555" },
-    ["?"] = { name = "Ask", icon = "A", color = "#50fa7b" },
-  })
+  setup(BOTH)
   eq(marks() > 0, true)
   eq(cells(), before)
   -- смена темы без группы соседа: сосед переопределяет свою группу сам, мы — только свои
@@ -340,7 +379,7 @@ T["соседи не теряют своих цветов на тех же ст�
   local others = cells()
   child.cmd("doautocmd ColorScheme")
   eq(cells(), others)
-  eq(screen_colors(RED, GREEN), { bang = true, ask = true })
+  eq(looks(1, RED).text_colored and looks(2, GREEN).text_colored, true)
 end
 
 return T
