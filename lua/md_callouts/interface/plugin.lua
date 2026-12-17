@@ -3,6 +3,7 @@ local Options = require("md_callouts.domain.options")
 local paint_buffer = require("md_callouts.application.paint_buffer")
 local inspect_line = require("md_callouts.application.inspect_line")
 local show_line = require("md_callouts.application.show_line")
+local show_space = require("md_callouts.application.show_space")
 local command = require("md_callouts.interface.command")
 local buffer = require("md_callouts.infrastructure.buffer")
 local marks = require("md_callouts.infrastructure.marks")
@@ -81,6 +82,8 @@ function H.arm()
   })
   provider.start(function(win, buf, row)
     show_line.run(ports, options, win, buf, row)
+  end, function(win, buf, top, bot)
+    show_space.run(ports, options, win, buf, top, bot)
   end)
   vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
     group = "md_callouts",
@@ -124,7 +127,7 @@ function M.setup(opts)
     options = options,
     ports = {
       buffer = buffer.new(),
-      marks = marks.new(),
+      marks = marks.new(options.icon_space),
       store = store.new(),
       view = view.new(),
       canvas = canvas.new(),

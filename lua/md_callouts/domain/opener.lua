@@ -193,7 +193,14 @@ function M.open(containers, matched, leaf, line, col, column, kinds)
   end
   local symbol = fresh and Symbol.read(line, text)
   local kind = symbol and kinds:get(symbol.text)
-  local painting = kind and Painting.new(kind, { col = fresh, end_col = len }, symbol) or nil
+  local painting = kind
+      and Painting.new(
+        kind,
+        { col = fresh, end_col = len },
+        symbol,
+        line:find("%S", symbol.end_col + 1) ~= nil
+      )
+    or nil
   return filled(cs), Leaf.paragraph(kind), painting
 end
 

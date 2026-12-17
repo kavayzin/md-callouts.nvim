@@ -1,5 +1,6 @@
 -- Адаптер порта меток над Neovim. Каркас #2.
 
+local Painting = require("md_callouts.domain.painting")
 local namespace = require("md_callouts.infrastructure.namespace")
 
 -- Приоритет метки цвета ниже tree-sitter (100): встроенная разметка сохраняет свои цвета (К4).
@@ -7,11 +8,12 @@ local COLOR_PRIORITY = 90
 
 local M = {}
 
----Адаптер: `nvim_buf_set_extmark` только в namespace «md_callouts» (К2): якорь без отображения (К3) и метка
+---Адаптер: `nvim_buf_set_extmark` только в namespace «md_callouts» (К2): якорь без отображения (К3), при `icon_space` — метка «после иконки вторая клетка» (#5; пробел виден, пока иконка не снята — `space`) и метка
 ---цвета с приоритетом ниже tree-sitter, `hl_group` — группа вида (К4). Чужие namespace не читает и не чистит.
+---@param icon_space boolean  настройка #5: вторая клетка после иконки
 ---@return md_callouts.MarkPort
 ---@hsl command
-function M.new()
+function M.new(icon_space)
   return {
     replace = function(buf, first, last, paintings)
       local ns = namespace.id()
@@ -31,7 +33,27 @@ function M.new()
               end_row = row,
               end_col = painting.anchor.end_col,
             })
+            if painting.text and Painting.after(icon_space) > 1 then
+              vim.api.nvim_buf_set_extmark(buf, ns, row, painting.anchor.end_col, {})
+            end
           end
+        end
+      end
+    end,
+    space = function(buf, row, col, on)
+      local ns = namespace.id()
+      for _, mark in
+        ipairs(
+          vim.api.nvim_buf_get_extmarks(buf, ns, { row, col }, { row, col }, { details = true })
+        )
+      do
+        local details = mark[4]
+        if not details.hl_group and not details.end_col and (details.virt_text ~= nil) ~= on then
+          vim.api.nvim_buf_set_extmark(buf, ns, row, col, {
+            id = mark[1],
+            virt_text = on and { { " " } } or nil,
+            virt_text_pos = on and "inline" or nil,
+          })
         end
       end
     end,
@@ -39,7 +61,7 @@ function M.new()
       vim.api.nvim_buf_clear_namespace(buf, namespace.id(), 0, -1)
     end,
     anchors = function(buf, row)
-      local out = {}
+      local out, spaced = {}, {}
       for _, mark in
         ipairs(
           vim.api.nvim_buf_get_extmarks(
@@ -54,7 +76,12 @@ function M.new()
         local details = mark[4]
         if not details.hl_group and details.end_col and details.end_col > mark[3] then
           out[#out + 1] = { col = mark[3], end_col = details.end_col }
+        elseif not details.hl_group then
+          spaced[mark[3]] = true
         end
+      end
+      for _, anchor in ipairs(out) do
+        anchor.spaced = spaced[anchor.end_col] or nil
       end
       return out
     end,

@@ -1,7 +1,6 @@
 -- Сценарий «нарисовать иконки строки в окне». Каркас #2.
 local Symbol = require("md_callouts.domain.symbol")
 local layout = require("md_callouts.domain.layout")
-local Painting = require("md_callouts.domain.painting")
 
 local M = {}
 local H = {}
@@ -32,8 +31,8 @@ end
 
 ---Рисование строки в окне: якоря из меток → запись символа из строки буфера → вид по набору → ширины окна →
 ---раскладка домена → покрытия на холст. Слоты: зазор — `layout.gap`, затем
----`Symbol.units` записи; ширины — `ViewPort.cells`; число клеток после иконки — `Painting.after(kind)` (одна
----функция, П-5). Ни снимка, ни своего кэша иконок: что нарисовано, определяют якоря
+---`Symbol.units` записи; ширины — `ViewPort.cells`; клетка после иконки в раскладке — одна (прежний разделитель),
+---вторую при `icon_space` ставит адаптер меток (`Painting.after`, П-5). Ни снимка, ни своего кэша иконок: что нарисовано, определяют якоря
 ---и окно сейчас (два окна одного буфера рисуют каждое по себе).
 ---@param ports {buffer:md_callouts.BufferPort, marks:md_callouts.MarkPort, view:md_callouts.ViewPort, canvas:md_callouts.CanvasPort}
 ---@param kinds md_callouts.Kinds
@@ -51,7 +50,7 @@ function M.run(ports, kinds, win, buf, row)
         H.slots(ports.view, win, row, line, symbol),
         kind.icon,
         ports.view.icon_cells(kind.icon),
-        Painting.after(kind)
+        1
       )
       for _, cover in ipairs(covers) do
         ports.canvas.cover(win, buf, row, cover, kind.group)

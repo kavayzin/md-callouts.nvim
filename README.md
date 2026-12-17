@@ -29,6 +29,8 @@ lazy.nvim (в LazyVim — файл `lua/plugins/md-callouts.lua`). Плагин 
   (нужен `termguicolors`): с ним группа вида не связана с темой. Для символа из таблицы ниже недостающие
   поля остаются прежними; для нового символа `name` и `icon` обязательны, `theme` по умолчанию `Special`.
 - `filetypes` — типы файлов для раскраски, по умолчанию `{ "markdown" }`.
+- `icon_space` — `true`: между иконкой и текстом две клетки вместо одной (по умолчанию `false`); у выноски без текста
+  клетки нет, а там, где иконка снята (`reveal`), текст не сдвигается.
 - `reveal` — когда вместо иконки видна запись символа (цвет остаётся): `cursor_line` — на строке курсора окна
   (по умолчанию `true`); `modes` — режимы (первая буква `mode()`), в которых видны все строки текущего окна
   (по умолчанию `{ "i" }`).
@@ -41,6 +43,7 @@ require("md_callouts").setup({
     ["#"] = { name = "Tag", icon = "#", theme = "Label" },
     ["?"] = { color = "#f5a97f" },
   },
+  icon_space = true,
   reveal = { cursor_line = true, modes = { "i" } },
 })
 ```
@@ -80,6 +83,7 @@ require("md_callouts").setup({
 | Цвет вида — только `#rrggbb` (регистр любой), число; другая запись и лишний ключ вида — отказ `setup` | `domain/kind.lua` (`Kind.new`, поле `color`), `domain/kinds.lua` (`Kinds.build`) |
 | Вид с цветом: группа `{ fg }` без `default`, повтор на `ColorScheme`; без цвета — связь с темой с `default`; прежний цвет снимается `:highlight clear` | `infrastructure/highlights.lua` |
 | Настройка проверяется в `setup` и становится значениями домена | `domain/options.lua` (`Options.new`), вызов — `interface/plugin.lua` (`setup`) |
+| `icon_space` (булево, по умолчанию выкл.): после иконки одна клетка, при включении — две; вторую рисует холст в кадре inline-пробелом (иконка снята по `reveal` — пробела нет), у выноски без текста её нет | `domain/painting.lua` (`Painting.after`), `domain/options.lua`, `infrastructure/marks.lua` (признак), `infrastructure/canvas.lua` (`space`) |
 | Пункт — выноска: грамматика CommonMark, не выноски (код, экранирование разметки, нет пробела), один автомат из трёх шагов | `domain/scan.lua` (`scan.line`) → `continue.lua`, `leaf_step.lua`, `opener.lua` (`Marker.read`) |
 | Позиция в строке — байт и столбец в клетках (таб — до кратного 4); частично съеденный таб — не код отступом; счёт клеток один | `domain/cells.lua`; столбец — в ответе `continue.containers` и параметрах `leaf_step.continue`, `opener.open` |
 | Что не перебивает абзац: пустой пункт, номер не 1, HTML вида 7, код отступом; setext — только при открытом не ленивом абзаце; ленивая строка красится видом абзаца | `domain/marker.lua` (`Marker.interrupts`), `domain/html.lua` (`html.start`), `domain/opener.lua` (`opener.open`: лист и `matched`; `opener.continues`) |
