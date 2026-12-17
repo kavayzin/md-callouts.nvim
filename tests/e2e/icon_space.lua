@@ -32,14 +32,40 @@ M.CHILD = [[
     local line = vim.fn.getline(lnum)
     return vim.fn.strcharpart(line:sub(t + 1), 0, 1)
   end
+  -- Клетка начала текста по тому, что на экране: ближайшая к подсказке screenpos клетка, с которой строка
+  -- экрана читается как начало текста (до 6 знаков). screenpos только подсказывает: рядом со скрытыми знаками
+  -- Neovim 0.12.7 с inline-метками считает скрытый знак за клетку, а на экране его нет.
+  function S.text_cell(row, hint, lnum, t)
+    local want = vim.fn.strcharpart(vim.fn.getline(lnum):sub(t + 1), 0, 6)
+    local best
+    for c = 1, vim.o.columns do
+      local c2, ok = c, true
+      for i = 0, vim.fn.strchars(want) - 1 do
+        local w = vim.fn.strcharpart(want, i, 1)
+        if c2 > vim.o.columns then
+          break
+        end
+        if cell(row, c2) ~= w then
+          ok = false
+          break
+        end
+        c2 = c2 + math.max(1, vim.fn.strdisplaywidth(w))
+      end
+      if ok and (not best or math.abs(c - hint) < math.abs(best - hint)) then
+        best = c
+      end
+    end
+    return best or hint
+  end
   -- Замер строки: клетки между иконкой и текстом, что стоит в клетке иконки, где текст.
   function S.measure(lnum, t)
     local p = vim.fn.screenpos(0, lnum, t + 1)
-    local row, tc = p.row, p.curscol
+    local row = p.row
     if row == 0 then
       return { err = "текст строки " .. lnum .. " не на экране" }
     end
     local ch = first_char(lnum, t)
+    local tc = S.text_cell(row, p.curscol, lnum, t)
     if cell(row, tc) ~= ch then
       return {
         err = ("в клетке начала текста %q, а не %q"):format(cell(row, tc), ch),
