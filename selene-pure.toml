@@ -1,0 +1,3 @@
+# Чистые кольца (domain, application) Neovim не видят: глобала vim здесь нет.
+# Обращение к vim в них — ошибка линтера undefined_variable: правило колец держит линтер.
+std = "lua51"

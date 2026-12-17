@@ -1,0 +1,6 @@
+# Пакет в покрытии hsa: схема строится из маркеров словаря hslm (LuaLS-аннотация `---@hsl <вид>`).
+# Lua прибор читает после kavayzin/code-observe#18; до того маркеры — замысел, гейт сверяет их grep.
+language = "lua"
+package = "md_callouts"
+src-root = "lua/md_callouts"
+alphabet = "hslm"

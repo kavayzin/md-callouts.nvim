@@ -1,0 +1,2 @@
+# Весь код плагина: Lua 5.1 (LuaJIT Neovim) и глобал vim — определение в vim.yml.
+std = "vim"

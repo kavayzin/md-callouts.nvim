@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Все проверки одной командой: формат, линтер (весь код; чистые кольца — без vim), тесты.
+# Инструменты — закреплённые сборки из bin/deps.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bin/deps
+export PATH="$PWD/.deps/bin:$PATH"
+
+stylua --check lua tests
+selene --config selene.toml lua tests
+
+# Правило колец: domain и application не знают Neovim — глобала vim в них нет.
+pure=()
+for ring in domain application; do
+  if [ -d "lua/md_callouts/$ring" ]; then pure+=("lua/md_callouts/$ring"); fi
+done
+if [ ${#pure[@]} -gt 0 ]; then selene --config selene-pure.toml "${pure[@]}"; fi
+
+# mini.test при пустом наборе не выходит из Neovim — пустой набор называем и не запускаем.
+if [ -z "$(find tests -name 'test_*.lua' -print -quit)" ]; then
+  echo "bin/check: тестов пока нет"
+  exit 0
+fi
+timeout 900 nvim --headless --noplugin -i NONE -u tests/init.lua -c "lua MiniTest.run()"
