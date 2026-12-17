@@ -1,5 +1,6 @@
 -- Адаптер порта меток над Neovim. Каркас #2.
 
+local Painting = require("md_callouts.domain.painting")
 local namespace = require("md_callouts.infrastructure.namespace")
 
 -- Приоритет метки цвета ниже tree-sitter (100): встроенная разметка сохраняет свои цвета (К4).
@@ -7,11 +8,12 @@ local COLOR_PRIORITY = 90
 
 local M = {}
 
----Адаптер: `nvim_buf_set_extmark` только в namespace «md_callouts» (К2): якорь без отображения (К3) и метка
+---Адаптер: `nvim_buf_set_extmark` только в namespace «md_callouts» (К2): якорь без отображения (К3), при `icon_space` — inline-метка пробела (#5) и метка
 ---цвета с приоритетом ниже tree-sitter, `hl_group` — группа вида (К4). Чужие namespace не читает и не чистит.
+---@param icon_space boolean  настройка #5: вторая клетка после иконки
 ---@return md_callouts.MarkPort
 ---@hsl command
-function M.new()
+function M.new(icon_space)
   return {
     replace = function(buf, first, last, paintings)
       local ns = namespace.id()
@@ -31,6 +33,12 @@ function M.new()
               end_row = row,
               end_col = painting.anchor.end_col,
             })
+            if painting.text and Painting.after(icon_space) > 1 then
+              vim.api.nvim_buf_set_extmark(buf, ns, row, painting.anchor.end_col, {
+                virt_text = { { " " } },
+                virt_text_pos = "inline",
+              })
+            end
           end
         end
       end

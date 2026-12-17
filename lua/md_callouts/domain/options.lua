@@ -7,6 +7,7 @@ local Refusal = require("md_callouts.domain.refusal")
 ---сырая таблица `opts` превращается в значения домена: дальше по коду ходят только они.
 ---@class md_callouts.Options
 ---@field kinds md_callouts.Kinds
+---@field icon_space boolean  лишняя клетка после иконки (#5); по умолчанию false
 ---@field filetypes string[]  типы файлов, буферы которых раскрашиваются; по умолчанию { "markdown" }
 ---@hsl value
 local Options = {}
@@ -47,7 +48,18 @@ function Options.new(raw)
       filetypes[#filetypes + 1] = filetype
     end
   end
-  return setmetatable({ kinds = kinds, filetypes = filetypes }, Options)
+  if raw.icon_space ~= nil and type(raw.icon_space) ~= "boolean" then
+    return nil,
+      Refusal.new(
+        { "icon_space" },
+        raw.icon_space,
+        "пробел после иконки — true или false"
+      )
+  end
+  return setmetatable(
+    { kinds = kinds, filetypes = filetypes, icon_space = raw.icon_space == true },
+    Options
+  )
 end
 
 return Options

@@ -97,7 +97,7 @@ function M.setup(opts)
     options = options,
     ports = {
       buffer = buffer.new(),
-      marks = marks.new(),
+      marks = marks.new(options.icon_space),
       store = store.new(),
       view = view.new(),
       canvas = canvas.new(),
