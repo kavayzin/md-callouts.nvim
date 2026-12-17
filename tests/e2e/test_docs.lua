@@ -1,6 +1,8 @@
 -- Справка и README (#8, критерии 2 и 3): примеры берутся из самих файлов и исполняются в дочернем
 -- Neovim; таблица видов по умолчанию сверяется с тем, что рисует setup() без настроек, — справка
--- не становится вторым местом правил.
+-- не становится вторым местом правил. Что нарисовано — по договору ядра (tests/exam/probe.lua): выноска —
+-- якорь записи символа (К3), группа — метка цвета (К4), иконка — на экране (К3: её рисует окно, в метках
+-- её нет).
 -- Где тест ищет в файлах:
 --   doc/md-callouts.txt — примеры: блоки vimdoc «>lua … <»; таблица видов — строки
 --     «<символ> MdCallout<Имя> <иконка>» в разделе с тегом *md-callouts-defaults* до следующей «===»;
@@ -8,13 +10,14 @@
 --     под заголовком «## Виды по умолчанию». Обратные кавычки вокруг ячеек допустимы.
 local MiniTest = require("mini.test")
 local expect, eq = MiniTest.expect, MiniTest.expect.equality
-local child = require("exam.child").new()
+local exam = require("exam.child")
+local child = exam.new()
 
 local ROOT = vim.fn.getcwd()
 local HELP = ROOT .. "/doc/md-callouts.txt"
 local README = ROOT .. "/README.md"
 
-local T = MiniTest.new_set({ hooks = { post_once = child.stop } })
+local T = MiniTest.new_set({ hooks = exam.hooks(child) })
 
 local function read(path)
   if vim.fn.filereadable(path) == 0 then
@@ -106,7 +109,9 @@ local function run_block(block)
       end
       chunk = function()
         local spec = expr()
-        require("md_callouts").setup(spec.opts)
+        if spec.opts ~= nil then
+          require("md_callouts").setup(spec.opts)
+        end
       end
     end
     local ok, err = pcall(chunk)
@@ -127,10 +132,11 @@ local function run_all(blocks, where)
       fails[#fails + 1] = ("%s, блок %d: %s\n%s"):format(where, i, err, b)
     end
   end
-  require("exam.child").fail_if(fails, "примеры не исполняются")
+  exam.fail_if(fails, "примеры не исполняются")
 end
 
--- Иконки на строке 0 буферов «- <строка>»: { [строка] = { group, virt_text } } для выносок.
+-- Выноски в буферах «- <строка> x»: { [строка] = { группа цвета, иконка на экране } } — только те,
+-- где на строке 0 есть якорь символа (К3).
 local function callouts(items)
   return child.lua(
     [[
@@ -140,15 +146,23 @@ local function callouts(items)
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { "- " .. s .. " x" })
       vim.bo.filetype = "markdown"
       local id = vim.api.nvim_get_namespaces().md_callouts
-      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, id or 0, 0, -1, { details = true })) do
-        if m[4].virt_text then
-          local vt = m[4].virt_text[#m[4].virt_text]
-          local g = vt[2]
-          if type(g) == "table" then
-            g = g[#g]
-          end
-          out[s] = { g, vt[1] }
+      local anchor, group = false, nil
+      local found = id and vim.api.nvim_buf_get_extmarks(0, id, { 0, 0 }, { 0, -1 }, { details = true }) or {}
+      for _, m in ipairs(found) do
+        if m[4].hl_group then
+          group = m[4].hl_group
+        else
+          anchor = true
         end
+      end
+      if anchor then
+        vim.cmd("redraw!")
+        local cells = {}
+        for c = 1, vim.o.columns do cells[#cells + 1] = vim.fn.screenstring(1, c) end
+        local line = table.concat(cells):gsub("%s+$", "")
+        -- «- » + пробелы + иконка + « x»: иконка — что между ними
+        local icon = line:match("^%- (.-) x$")
+        out[s] = { group or "нет цвета", icon and vim.trim(icon) or ("экран: " .. line) }
       end
     end
     return out
@@ -189,7 +203,12 @@ T["каждый lua-блок README исполняется без ошибок"]
 end
 
 -- Виды, которые рисует setup() без настроек: символы — знаки пунктуации ASCII, как есть и с косой.
+-- Считается один раз на файл: обе таблицы сверяются с одним ответом.
+local defaults
 local function default_kinds()
+  if defaults then
+    return defaults
+  end
   child.boot()
   child.lua([[require("md_callouts").setup()]])
   local items = {}
@@ -204,6 +223,7 @@ local function default_kinds()
   for s, v in pairs(callouts(items)) do
     out[s:gsub("^\\", "")] = v
   end
+  defaults = out
   return out
 end
 
@@ -219,7 +239,7 @@ local function check_table(tbl, where)
         where,
         sym
       )
-    elseif got[sym][1] ~= v[1] or not vim.endswith(got[sym][2], v[2]) then
+    elseif got[sym][1] ~= v[1] or got[sym][2] ~= v[2] then
       fails[#fails + 1] = ("%s: %q в таблице %s %s, рисуется %s %q"):format(
         where,
         sym,
@@ -238,10 +258,7 @@ local function check_table(tbl, where)
       )
     end
   end
-  require("exam.child").fail_if(
-    fails,
-    "таблица видов расходится с умолчанием"
-  )
+  exam.fail_if(fails, "таблица видов расходится с умолчанием")
 end
 
 T["таблица видов по умолчанию в справке — это виды setup() без настроек"] = function()
@@ -283,8 +300,9 @@ T[":checkhealth md_callouts после установки по README — без
   if not spec then
     error("README.md: нет lua-блока со спецификацией lazy.nvim", 0)
   end
+  eq(type(spec.opts), "table")
   child.boot()
-  child.lua([[require("md_callouts").setup(...)]], { spec.opts or {} })
+  child.lua([[require("md_callouts").setup(...)]], { spec.opts })
   local lines = child.lua([[
     vim.cmd("checkhealth md_callouts")
     -- отчёт пишется асинхронно: ждём строк проверки
