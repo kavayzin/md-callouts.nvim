@@ -18,8 +18,8 @@ local CHUNK = 512
 ---правка строки не зависит от длины документа. Пересобранный отрезок режется поровну на куски не длиннее `CHUNK`,
 ---поэтому кусков прибавляется только от вставки строк, удаление их не прибавляет. На строку без смены состояния
 ---память не берётся — запись ссылается на то же значение `State`.
----Поля (читает только сам `Snapshot`; снаружи — методы): `chunks` — куски по порядку; `starts[k]` — номер (с 0)
----первой строки куска `k`; `count` — строк в тексте.
+---Поля (код плагина читает их только в самом `Snapshot`, снаружи — методы): `chunks` — куски по порядку, каждый
+---непуст и не длиннее `CHUNK`; `starts[k]` — номер (с 0) первой строки куска `k`; `count` — строк в тексте.
 ---@class md_callouts.Snapshot
 ---@field chunks {states:md_callouts.State[], paintings:table<integer, md_callouts.Painting>, from:integer, count:integer}[]
 ---@field starts integer[]
@@ -75,33 +75,35 @@ function Snapshot.scan(lines, kinds)
   return Snapshot.of({}, 0, states, paintings, #lines)
 end
 
----Кусок со строкой `row` (с 0): двоичный поиск по `starts`; за концом текста — последний кусок (у пустого снимка — 1).
+---Кусок со строкой `row` (с 0): двоичный поиск первого куска, который начинается после `row` (первый кусок
+---начинается со строки 0 — с него поиск не начинают); ответ — кусок перед ним. За концом текста — последний кусок
+---(у пустого снимка — 1).
 ---@param row integer
 ---@return integer k
 function Snapshot:chunk(row)
   local starts = self.starts
-  local lo, hi = 1, #starts
+  local lo, hi = 2, #starts + 1
   while lo < hi do
-    local mid = math.floor((lo + hi + 1) / 2)
+    local mid = math.floor((lo + hi) / 2)
     if starts[mid] <= row then
-      lo = mid
+      lo = mid + 1
     else
-      hi = mid - 1
+      hi = mid
     end
   end
-  return lo
+  return lo - 1
 end
 
 ---Ответ — «строки, метки которых надо переставить» (П-6), а не «раскраска которых изменилась»: Neovim сносит
 ---метки стёртых строк в начало строки сразу за правкой — у правки, слитой из нескольких за такт, это может
 ---быть любая строка до `last_new` включительно (вставка выше, удаление ниже: метки удалённой строки ложатся
----в строку `last_new`), — а при удалении хвоста относит их за последнюю строку, поэтому ответ всегда включает
----`first..last_new` (вместе с `last_new`) и все строки до схождения состояний; если он доходит до
----конца текста, `last == line_count` — и порт чистит метки до конца буфера, включая стоящие ниже последней строки.
+---в строку `last_new`), — а при удалении хвоста относит их за последнюю строку. Поэтому пересчёт идёт до схождения
+---состояний не раньше строки после `last_new`, а ответ — ровно пересчитанные строки: `first..last_new` (вместе
+---с `last_new`) и дальше до схождения; если он доходит до конца текста, `last == line_count` — и порт чистит
+---метки до конца буфера, включая стоящие ниже последней строки.
 ---Край: правка в конце текста, когда `edit.first == line_count` (хвост удалён, новых строк нет), даёт
 ---`{ first = line_count, last = line_count }` — пустой отрезок строк с признаком «до конца буфера»: порт чистит метки,
----стоящие ниже последней строки, строк не ставит. Ответ не выходит за `line_count`: `last = min(…, line_count)`;
----`first <= last <= line_count` всегда.
+---стоящие ниже последней строки, строк не ставит. `first <= last <= line_count` всегда.
 ---@param edit md_callouts.Edit
 ---@param line_count integer  строк в тексте после правки
 ---@param line_at fun(row:integer):string  строка текста после правки (чистая читалка: порт буфера)
@@ -138,7 +140,7 @@ function Snapshot:rescan(edit, line_count, line_at, kinds)
   local row = first
   while row < line_count do
     if
-      row >= edit.last_new
+      row > edit.last_new
       and row - delta < self.count
       and state:equals(self:state(row - delta))
     then
@@ -162,8 +164,7 @@ function Snapshot:rescan(edit, line_count, line_at, kinds)
     end
     resume = k + 1
   end
-  local last = math.min(math.max(stop, edit.last_new + 1), line_count)
-  return Snapshot.of(chunks, keep, states, paintings, n, resume), { first = first, last = last }
+  return Snapshot.of(chunks, keep, states, paintings, n, resume), { first = first, last = stop }
 end
 
 ---Кусок со строкой `row` (с 0, `row < count`) и номер строки в его массивах.

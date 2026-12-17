@@ -101,6 +101,9 @@ T["закон: пересчёт после любой цепочки право�
       )
       local whole = Snapshot.scan(lines, kinds)
       eq({ where, fresh:line_count() }, { where, #lines })
+      for k, chunk in ipairs(fresh.chunks) do -- инвариант верёвки: куски непусты
+        eq({ where, k, chunk.count >= 1 }, { where, k, true })
+      end
       eq({ where, dirty.first <= edit.first, dirty.last >= math.min(edit.last_new + 1, #lines) }, {
         where,
         true,
