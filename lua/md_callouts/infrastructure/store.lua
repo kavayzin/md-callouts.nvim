@@ -9,7 +9,7 @@ local Store = {}
 
 ---@return md_callouts.StorePort
 function Store.new()
-  error("не сделано: шаг 6", 0)
+  error("не сделано: шаг 7", 0)
 end
 
 return Store

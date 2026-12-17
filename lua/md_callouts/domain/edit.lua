@@ -17,13 +17,13 @@ Edit.__index = Edit
 ---@param last_new integer
 ---@return md_callouts.Edit
 function Edit.new(first, last_old, last_new)
-  error("не сделано: шаг 4", 0)
+  error("не сделано: шаг 5", 0)
 end
 
 ---@param next_edit md_callouts.Edit  правка в координатах текста после этой
 ---@return md_callouts.Edit  одна правка в координатах текста до этой, покрывающая обе
 function Edit:merge(next_edit)
-  error("не сделано: шаг 4", 0)
+  error("не сделано: шаг 5", 0)
 end
 
 return Edit

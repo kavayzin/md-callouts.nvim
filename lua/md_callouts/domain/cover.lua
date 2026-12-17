@@ -18,7 +18,7 @@ Cover.__index = Cover
 ---@param is_icon boolean
 ---@return md_callouts.Cover
 function Cover.new(col, end_col, text, is_icon)
-  error("не сделано: шаг 5", 0)
+  error("не сделано: шаг 6", 0)
 end
 
 return Cover

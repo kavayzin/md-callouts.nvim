@@ -7,7 +7,7 @@ local M = {}
 ---@return md_callouts.BufferPort
 ---@hsl command
 function M.new()
-  error("не сделано: шаг 9", 0)
+  error("не сделано: шаг 10", 0)
 end
 
 return M

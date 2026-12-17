@@ -8,13 +8,13 @@ local M = {}
 ---@param draw fun(win:integer, buf:integer, row:integer)
 ---@hsl command
 function M.start(draw)
-  error("не сделано: шаг 10", 0)
+  error("не сделано: шаг 11", 0)
 end
 
 ---Снять провайдера (disable): иконок на экране больше нет.
 ---@hsl command
 function M.stop()
-  error("не сделано: шаг 10", 0)
+  error("не сделано: шаг 11", 0)
 end
 
 return M

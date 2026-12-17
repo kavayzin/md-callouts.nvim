@@ -13,7 +13,7 @@ Options.__index = Options
 
 ---@param raw table|nil  `opts` из `setup`
 ---@return md_callouts.Options|nil
----@return string|nil err
+---@return md_callouts.Refusal|nil err  путь поля (`{ "kinds", … }`, `{ "filetypes" }`); текст отказа собирает interface
 function Options.new(raw)
   error("не сделано: шаг 1", 0)
 end

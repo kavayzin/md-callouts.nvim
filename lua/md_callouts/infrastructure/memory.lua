@@ -3,19 +3,19 @@
 
 local M = {}
 
----Двойник порта буфера над списком строк; правка строк — `set` на двойнике.
+---Двойник порта буфера над списком строк; правка строк — `set` на двойнике; `lines` — как порт.
 ---@param lines string[]
 ---@return md_callouts.BufferPort twin
 ---@hsl command
 function M.buffer(lines)
-  error("не сделано: шаг 6", 0)
+  error("не сделано: шаг 7", 0)
 end
 
 ---Двойник порта меток: метки в таблице; `dump()` отдаёт их для сверки.
 ---@return md_callouts.MarkPort twin
 ---@hsl command
 function M.marks()
-  error("не сделано: шаг 6", 0)
+  error("не сделано: шаг 7", 0)
 end
 
 ---Двойник порта окна: ширины из таблицы теста.
@@ -24,14 +24,14 @@ end
 ---@return md_callouts.ViewPort twin
 ---@hsl command
 function M.view(widths, icon_cells)
-  error("не сделано: шаг 6", 0)
+  error("не сделано: шаг 7", 0)
 end
 
 ---Двойник порта холста: запоминает покрытия в порядке рисования.
 ---@return md_callouts.CanvasPort twin
 ---@hsl command
 function M.canvas()
-  error("не сделано: шаг 6", 0)
+  error("не сделано: шаг 7", 0)
 end
 
 return M

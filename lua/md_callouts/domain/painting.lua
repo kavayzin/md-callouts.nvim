@@ -4,12 +4,12 @@
 ---Раскраска строки (словарь #1: «что нарисовать — отрезок цвета и иконка на месте символа; значение, а не вызов
 ---Neovim»). `color` — от маркера до конца строки в строке маркера, от первого непробельного байта текста до конца
 ---строки в продолжении (отступ и `>` не красятся, решение 7811327349); `anchor` — запись символа (только в
----строке маркера); `after` — клеток после иконки до текста (в #2 всегда 1; #5 меняет это число и больше ничего).
+---строке маркера). Клеток после иконки до текста (#5) в раскраске нет: их число — `Painting.after(kind)`, одна
+---функция, которую зовёт рисование (П-5); #5 меняет её и больше ничего.
 ---@class md_callouts.Painting
 ---@field kind md_callouts.Kind
 ---@field color {col:integer, end_col:integer}
 ---@field anchor md_callouts.Symbol|nil
----@field after integer
 ---@hsl value
 local Painting = {}
 Painting.__index = Painting
@@ -20,6 +20,16 @@ Painting.__index = Painting
 ---@return md_callouts.Painting
 function Painting.new(kind, color, anchor)
   error("не сделано: шаг 2", 0)
+end
+
+---Клеток прежнего разделителя, которые остаются после иконки: в #2 — 1 для любого вида; #5 меняет только эту
+---функцию. Единственный путь числа до раскладки: `draw_line.run` зовёт её по виду из набора и отдаёт
+---`layout.icon` (якорь и метки число не несут).
+---@param kind md_callouts.Kind
+---@return integer
+---@hsl pure
+function Painting.after(kind)
+  return error("не сделано: шаг 2", 0)
 end
 
 return Painting

@@ -23,7 +23,7 @@ end
 
 ---@param text any
 ---@return boolean ok
----@return string|nil err  слово символа: непустая строка без пробела, таба, CR и LF
+---@return string|nil reason  правило словами: слово символа — непустая строка без пробела, таба, CR и LF; `Kind.new` кладёт его в `Refusal`
 function Symbol.check(text)
   error("не сделано: шаг 1", 0)
 end
