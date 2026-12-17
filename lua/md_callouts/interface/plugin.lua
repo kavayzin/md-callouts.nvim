@@ -1,7 +1,7 @@
 -- Пользовательские вызовы и точка сборки адаптеров. Каркас #2.
 local Options = require("md_callouts.domain.options")
 local paint_buffer = require("md_callouts.application.paint_buffer")
-local draw_line = require("md_callouts.application.draw_line")
+local show_line = require("md_callouts.application.show_line")
 local buffer = require("md_callouts.infrastructure.buffer")
 local marks = require("md_callouts.infrastructure.marks")
 local store = require("md_callouts.infrastructure.store")
@@ -67,8 +67,20 @@ function H.arm()
     end,
   })
   provider.start(function(win, buf, row)
-    draw_line.run(ports, options.kinds, win, buf, row)
+    show_line.run(ports, options, win, buf, row)
   end)
+  vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
+    group = "md_callouts",
+    callback = function()
+      provider.redraw({ vim.api.nvim_get_current_win() })
+    end,
+  })
+  vim.api.nvim_create_autocmd({ "ModeChanged", "WinEnter" }, {
+    group = "md_callouts",
+    callback = function()
+      provider.redraw(vim.api.nvim_list_wins())
+    end,
+  })
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if
       vim.api.nvim_buf_is_loaded(buf) and vim.tbl_contains(options.filetypes, vim.bo[buf].filetype)

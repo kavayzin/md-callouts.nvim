@@ -6,10 +6,11 @@
 ---скрытие (`concealcursor` без нужного режима) **только в текущем окне** (`win` — текущее окно Neovim): так Neovim
 ---рисует строку курсора, и другое окно того же буфера показывает её скрытой, даже если курсор этого окна стоит
 ---на ней. Для не текущего окна строка курсора — обычная строка. `icon_cells` — ширина иконки (ambiwidth).
----Одно окно — одни ответы: общего кэша между окнами одного буфера нет.
+---`focus` — где курсор окна и в каком режиме оно (режим только у текущего окна: у остальных `nil`). Одно окно — одни ответы: общего кэша между окнами одного буфера нет.
 ---@class md_callouts.ViewPort
 ---@field cells fun(win:integer, row:integer, col:integer, end_col:integer):integer
 ---@field icon_cells fun(icon:string):integer
+---@field focus fun(win:integer):integer, string|nil   строка курсора окна (с 0) и `mode()`, если окно текущее
 ---@hsl contract
 local ViewPort = {}
 

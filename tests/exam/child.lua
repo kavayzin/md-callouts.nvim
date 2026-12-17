@@ -24,6 +24,7 @@ function M.new()
       [[
       local opts = ...
       opts.kinds = vim.tbl_extend("force", require("exam.probe").KINDS, opts.kinds or {})
+      opts.reveal = opts.reveal or { cursor_line = false, modes = {} } -- экзамен #2 проверяет иконку, а не снятие (#4)
       require("md_callouts").setup(opts)
     ]],
       { opts or {} }

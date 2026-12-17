@@ -217,7 +217,7 @@ local function run(case, icon, lines)
     end
     local kinds = {}
     for _, s in ipairs(symbols) do kinds[s] = { name = probe.KINDS[s].name, icon = icon } end
-    require("md_callouts").setup({ kinds = kinds })
+    require("md_callouts").setup({ kinds = kinds, reveal = { cursor_line = false, modes = {} } })
     place()
     local p2 = vim.fn.screenpos(wins[1], math.min(2, api.nvim_buf_line_count(0)), 1)
     local after = grid()
@@ -474,7 +474,7 @@ T["код, жирный и ссылка в выноске сохраняют ц�
     vim.api.nvim_set_hl(0, "@markup.link.label", { fg = 0x00aa00, underline = true })
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "- ! a `code` **bold** [link](u) z" })
     vim.bo.filetype = "markdown"
-    require("md_callouts").setup({ kinds = { ["!"] = { name = "Bang", icon = "B" } } })
+    require("md_callouts").setup({ kinds = { ["!"] = { name = "Bang", icon = "B" } }, reveal = { cursor_line = false, modes = {} } })
     vim.api.nvim_set_hl(0, "MdCalloutBang", { fg = 0x123456 })
     vim.treesitter.get_parser(0):parse(true)
     local g = grid()

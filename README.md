@@ -33,6 +33,7 @@ bin/check        # инструменты, формат, линтер, тест�
 | Иконка кончается в последней видимой ячейке записи, один пробел до текста, текст не сдвинут; зазор — слот домена | `domain/layout.lua` (`layout.icon`, `layout.gap`) |
 | Число клеток после иконки — одна функция домена (в #2 — 1) | `domain/painting.lua` (`Painting.after`) |
 | Иконка рисуется по окну от якорей, а не из кэша; строка курсора снимает скрытие только в текущем окне | `application/draw_line.lua` (`draw_line.run`), `application/port/view.lua`, `infrastructure/view.lua` |
+| Исходный символ при правке: иконка снята на строке курсора окна и (у текущего окна) во всех строках в режимах из настройки; цвет остаётся; настройка `reveal` проверяется в `setup` | `domain/reveal.lua` (`Reveal.new`, `Reveal:shown`), `application/show_line.lua`, `infrastructure/provider.lua` (`redraw`) |
 | Иконка — в группе своего вида, без смешения с подсветкой под ней | `infrastructure/canvas.lua` (`hl_mode = "replace"`) |
 | Только свой namespace меток; полная раскраска сначала снимает свои метки | `infrastructure/marks.lua`, `application/paint_buffer.lua` (`full`) |
 | Свои группы подсветки, `default = true`, связь с темой — поле вида | `infrastructure/highlights.lua`, `domain/kinds.lua` |
