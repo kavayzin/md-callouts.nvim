@@ -10,17 +10,26 @@
 --       (по умолчанию { "markdown" }): уже открытые — сразу, к возврату из setup; новые — к возврату
 --       из FileType. Раскраска с нуля синхронна: её видно без ожидания. Повторный setup, повторный
 --       FileType того же буфера и setup заново созданного модуля (:Lazy reload) не добавляют ни
---       автокоманд, ни подписок, ни меток, ни работы на правку.
+--       автокоманд, ни подписок (on_lines и on_bytes), ни меток, ни работы на правку (в буфере с окном
+--       и без окна), ни рисования по окну на кадр (ephemeral-метки на один redraw!).
 --   К2. Постоянные метки — только в namespace "md_callouts" (nvim_get_namespaces().md_callouts),
 --       через nvim_buf_set_extmark: их видят nvim_buf_get_extmarks, соседи и :Inspect. Чужие namespace
 --       (и безымянные), их метки, опции окна и буфера, чужие группы подсветки, matchadd и syntax
---       плагин не трогает. Ошибок (:messages) плагин не порождает — ни сразу, ни в таймерах.
+--       плагин не трогает. Ошибок и предупреждений плагин не порождает — ни сразу, ни в таймерах:
+--       ни строк ошибок в :messages, ни nvim_echo с err = true или группой ErrorMsg/WarningMsg (так
+--       пишут vim.notify ERROR и WARN), ни nvim_err_write, ни v:errmsg (ошибка под silent! и pcall).
+--       Исключения — ошибки рантайма Neovim, не плагина: список RUNTIME_NOISE, у каждой причина.
 --   К3. Символ: в строке маркера ровно одна постоянная метка-якорь без отображения — от первого байта
 --       записи символа до байта после неё (end_row = строка, end_col), других полей, кроме служебных
 --       (SYMBOL_FIELDS), нет. Иконку вида плагин рисует в каждом окне сам (рисование по окну): иконка
 --       кончается в последней видимой ячейке записи символа, а следующая ячейка — прежний разделитель
---       перед текстом; ячейки записи левее иконки и зазора — пробелы или прежние. Постоянных меток
---       с virt_text у плагина нет. Экран сверяют tests/e2e/test_screen.lua и test_stand.lua.
+--       перед текстом (пробел или таб любой ширины); ячейки от зазора после маркера до иконки — только
+--       пробелы: ни одного видимого знака записи не остаётся (`- <-✓ three` — неверно). Скрытые окном
+--       знаки записи ячеек не занимают. Раскладка — по каждому окну: его conceallevel, concealcursor,
+--       строка курсора (только у текущего окна), ширина, табы. Иконка — в группе своего вида
+--       (MdCallout<имя>): ячейка иконки равна ячейке виртуального текста с одной этой группой.
+--       Постоянных меток с virt_text у плагина нет. Экран сверяют tests/e2e/test_screen.lua,
+--       test_stand.lua, test_live.lua и test_edits.lua (экран раскраски с нуля в другом процессе).
 --   К4. Цвет: каждая строка текста пункта (абзаца, с которого пункт начинается; ленивые строки —
 --       тоже, строка подчёркивания setext — нет) несёт ровно одну метку hl_group = MdCallout<имя>
 --       в пределах этой строки, в байтах: в строке маркера — от первого байта маркера (`-`, `*`, `+`,
@@ -35,9 +44,13 @@
 --       :e!, замена всего буфера, в том числе в буфере, который не текущий, — метки не позже чем
 --       через SETTLE_MS мс после возврата из правки равны раскраске того же текста с нуля, посчитанной
 --       другим процессом Neovim, и дальше не меняются: у плагина не остаётся взведённых таймеров
---       (vim.uv: активных таймеров не больше, чем до setup). Задержка одна: все тесты ждут SETTLE_MS.
+--       (активных таймеров libuv и таймеров timer_start не больше, чем до setup). Экран окна правленого
+--       буфера тогда же равен экрану того же текста, раскрашенного с нуля другим процессом в окне того
+--       же размера, вида и опций. Правки в буфере без окна — тоже: метки сходятся, а когда буфер снова
+--       в окне, экран верен. Задержка одна: все тесты ждут SETTLE_MS.
 --   К6. require("md_callouts").disable() снимает все свои метки к возврату и перестаёт следить:
---       правки и новые буферы после него не раскрашиваются, отложенная перерисовка не доходит;
+--       правки и новые буферы после него не раскрашиваются, отложенная перерисовка не доходит; на экране
+--       нет ни одной нашей ячейки (иконки и цвета вида) — ни в одном окне;
 --       enable() раскрашивает к возврату и снова следит за правками и новыми буферами.
 -- Стенд: буферы экзамена — nvim_create_buf(true, true) (buftype=nofile, без файла) или файл .md
 -- (цепочки правок с :e!); правки идут через API (без TextChanged) и через ввод (nvim_input).
@@ -284,26 +297,116 @@ function M.check_docs(items, limit)
   return fails
 end
 
--- К2: ошибки дочернего Neovim — строки ошибок в :messages: туда попадают ошибки автокоманд,
--- vim.schedule, таймеров, nvim_buf_attach и decoration provider. v:errmsg не годится: его ставит и
--- рантайм под `silent!` (ftplugin markdown: `sil! nunmap <buffer> gO` → E31 на каждом :e!).
--- clear_errors — начать счёт заново.
+-- К2: ошибки и предупреждения дочернего Neovim. Источники:
+--   1) строки ошибок в :messages — ошибки автокоманд, vim.schedule, таймеров, nvim_buf_attach и
+--      decoration provider (их пишет рантайм: «Error …», «E123: …», stack traceback);
+--   2) nvim_echo с err = true или с группой ErrorMsg/WarningMsg (через неё пишут vim.notify ERROR и
+--      WARN), nvim_err_write и nvim_err_writeln — из кода плагина (lua/md_callouts/ в стеке вызова);
+--      их записывает watch_messages(), поставленный до загрузки плагина: текст такого сообщения
+--      в :messages не отличить от обычного (находка Э-4 вердикта 7813791596);
+--   3) v:errmsg — последняя ошибка, в том числе под silent! и pcall, где :messages её не видит.
+-- RUNTIME_NOISE — ошибки рантайма Neovim, а не плагина; у каждой — причина. Остальное — ошибка кейса.
+M.RUNTIME_NOISE = {
+  {
+    "^E31: No such mapping$",
+    "ftplugin markdown рантайма: `sil! nunmap <buffer> gO` на каждом FileType после :e! ставит v:errmsg",
+  },
+}
+
+local function noise(msg)
+  for _, n in ipairs(M.RUNTIME_NOISE) do
+    if msg:match(n[1]) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Код плагина в стеке вызова (уровни выше обёртки).
+local function from_plugin()
+  for level = 3, 60 do
+    local info = debug.getinfo(level, "S")
+    if not info then
+      return false
+    end
+    if info.source:find("/lua/md_callouts/", 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Сообщения плагина с уровнем ошибки и предупреждения, записанные обёртками (модуль загружен один
+-- раз на дочерний Neovim).
+local messages = {}
+
+-- Обёртки сообщений: ставятся в дочернем Neovim до загрузки плагина (exam.child, boot).
+function M.watch_messages()
+  local api = vim.api
+  local function note(level, text)
+    messages[#messages + 1] = level .. ": " .. text
+  end
+  local echo = api.nvim_echo
+  api.nvim_echo = function(chunks, history, opts)
+    local level
+    if type(opts) == "table" and opts.err then
+      level = "ошибка"
+    end
+    local text = {}
+    for _, c in ipairs(type(chunks) == "table" and chunks or {}) do
+      text[#text + 1] = tostring(c[1])
+      if c[2] == "ErrorMsg" then
+        level = "ошибка"
+      elseif c[2] == "WarningMsg" and not level then
+        level = "предупреждение"
+      end
+    end
+    if level and from_plugin() then
+      note(level, "nvim_echo " .. table.concat(text))
+    end
+    return echo(chunks, history, opts)
+  end
+  for _, name in ipairs({ "nvim_err_write", "nvim_err_writeln" }) do
+    local orig = api[name]
+    if orig then
+      api[name] = function(text)
+        if from_plugin() then
+          note("ошибка", name .. " " .. tostring(text))
+        end
+        return orig(text)
+      end
+    end
+  end
+end
+
 function M.clear_errors()
   vim.cmd("messages clear")
+  vim.v.errmsg = ""
+  messages = {}
 end
 
 function M.errors()
   local out = {}
   for _, l in ipairs(vim.split(vim.fn.execute("messages"), "\n", { plain = true })) do
-    if l:match("^E%d+:") or l:find("Error", 1, true) or l:find("stack traceback", 1, true) then
+    if
+      (l:match("^E%d+:") or l:find("Error", 1, true) or l:find("stack traceback", 1, true))
+      and not noise(l)
+    then
       out[#out + 1] = l
     end
+  end
+  for _, l in ipairs(messages) do
+    out[#out + 1] = l
+  end
+  if vim.v.errmsg ~= "" and not noise(vim.v.errmsg) then
+    out[#out + 1] = "v:errmsg: " .. vim.v.errmsg
   end
   return out
 end
 
--- К5: активные таймеры libuv (vim.defer_fn, vim.uv.new_timer) — после сходимости их не больше,
--- чем до setup: отложенная работа плагина кончилась, «дальше не меняются» держится без срока.
+-- К5: взведённые таймеры — активные таймеры libuv (vim.defer_fn, vim.uv.new_timer) и таймеры
+-- timer_start (timer_info(): libuv их не видит — находка Э-4). После сходимости их не больше, чем
+-- до setup: отложенная работа плагина кончилась, «дальше не меняются» держится без срока.
 function M.timers()
   local n = 0
   vim.uv.walk(function(h)
@@ -311,7 +414,65 @@ function M.timers()
       n = n + 1
     end
   end)
-  return n
+  return n + #vim.fn.timer_info()
+end
+
+-- Текст окна win на экране: строки ячеек (redraw! перед снимком, полный разбор tree-sitter).
+function M.window_text(win)
+  local api = vim.api
+  local buf = api.nvim_win_get_buf(win)
+  local ok, parser = pcall(vim.treesitter.get_parser, buf)
+  if ok and parser then
+    parser:parse(true)
+  end
+  vim.cmd("redraw!")
+  local pos = api.nvim_win_get_position(win)
+  local out = {}
+  for r = 1, api.nvim_win_get_height(win) do
+    local row = {}
+    for c = 1, api.nvim_win_get_width(win) do
+      row[c] = vim.fn.screenstring(pos[1] + r, pos[2] + c)
+    end
+    out[r] = table.concat(row)
+  end
+  return out
+end
+
+-- Вид окна, который нужен, чтобы повторить его экран в другом процессе.
+function M.window_view(win)
+  local api = vim.api
+  local view = api.nvim_win_call(win, vim.fn.winsaveview)
+  return {
+    width = api.nvim_win_get_width(win),
+    height = api.nvim_win_get_height(win),
+    view = { topline = view.topline, lnum = view.lnum, col = view.col, leftcol = view.leftcol },
+    current = api.nvim_get_current_win() == win,
+    wo = { conceallevel = vim.wo[win].conceallevel, concealcursor = vim.wo[win].concealcursor },
+  }
+end
+
+-- Экран раскраски с нуля: те же строки в новом буфере, окно того же размера, вида и опций
+-- (плавающее, в левом верхнем углу; текущее — если текущим было исходное).
+function M.render_screen(lines, view)
+  local api = vim.api
+  local buf = M.open(lines)
+  local win = api.nvim_open_win(buf, view.current, {
+    relative = "editor",
+    row = 0,
+    col = 0,
+    width = view.width,
+    height = view.height,
+  })
+  for k, v in pairs(view.wo) do
+    vim.wo[win][k] = v
+  end
+  api.nvim_win_call(win, function()
+    vim.fn.winrestview(view.view)
+  end)
+  local text = M.window_text(win)
+  api.nvim_win_close(win, true)
+  api.nvim_buf_delete(buf, { force = true })
+  return text
 end
 
 -- Э3: цепочка случайных правок по зерну в буфере файла .md (нужен для :e!). Шаги ведёт родитель
@@ -320,6 +481,9 @@ end
 -- Каждая правка — свой блок отмены (undo снимает одну правку, а не всю цепочку с документом).
 -- Рядом всегда открыт второй буфер markdown — свидетель: часть правок идёт, когда текущий он, и его
 -- метки обязаны остаться прежними (находка Н3: рисование в текущий буфер вместо правленого).
+-- Часть правок идёт, когда у правленого буфера нет окна (находка Э-3): его окно показывает пустой
+-- буфер, а правленый остаётся загруженным. Окно правленого — conceallevel 2, concealcursor "nc":
+-- экран прячет косую в `\+` (сверка экрана — chain_screen).
 -- Состояние текущей цепочки в этом процессе (одна за раз).
 local chain
 
@@ -360,6 +524,8 @@ function M.chain_start(seed)
   vim.cmd("silent edit " .. vim.fn.fnameescape(c.path))
   c.buf = api.nvim_get_current_buf()
   c.win = api.nvim_get_current_win()
+  vim.wo[c.win].conceallevel, vim.wo[c.win].concealcursor = 2, "nc"
+  c.blank = api.nvim_create_buf(false, true)
   -- свидетель — в своём окне рядом; текущим окно делают правки «сменить текущий буфер»
   vim.cmd("silent botright new")
   c.witness = api.nvim_get_current_buf()
@@ -383,11 +549,28 @@ function M.chain_state()
   return { buf = M.projection(c.buf), witness = M.projection(c.witness), timers = M.timers() }
 end
 
+-- Экран окна правленого буфера и его вид (nil — у буфера сейчас нет окна).
+function M.chain_screen()
+  local c = chain
+  if vim.api.nvim_win_get_buf(c.win) ~= c.buf then
+    return nil
+  end
+  return { text = M.window_text(c.win), view = M.window_view(c.win) }
+end
+
+-- Конец цепочки без pcall: ошибка плагина при удалении буфера (BufDelete, отцепление) — ошибка
+-- кейса, а не тишина (находка Э-4).
 function M.chain_done()
   local c = chain
-  vim.cmd("silent! only")
-  pcall(vim.api.nvim_buf_delete, c.witness, { force = true })
-  pcall(vim.api.nvim_buf_delete, c.buf, { force = true })
+  local api = vim.api
+  if #api.nvim_list_wins() > 1 then
+    vim.cmd("silent only!")
+  end
+  for _, b in ipairs({ c.witness, c.buf, c.blank }) do
+    if api.nvim_buf_is_valid(b) then
+      api.nvim_buf_delete(b, { force = true })
+    end
+  end
   os.remove(c.path)
   chain = nil
 end
@@ -561,6 +744,15 @@ function M.chain_step()
       end
       vim.lsp.util.apply_text_edits(text_edits, buf, "utf-8")
       return ("LSP: %d правок"):format(#text_edits)
+    end,
+    function() -- Э-3: правленый буфер уходит из окна (правки идут без окна) и возвращается
+      if api.nvim_win_get_buf(c.win) == buf then
+        api.nvim_win_set_buf(c.win, c.blank)
+        return "правленый без окна"
+      end
+      api.nvim_win_set_buf(c.win, buf)
+      vim.wo[c.win].conceallevel, vim.wo[c.win].concealcursor = 2, "nc"
+      return "правленый снова в окне"
     end,
     function() -- Н3: правки дальше идут, когда текущий — другой буфер (или снова правленый)
       if api.nvim_get_current_win() == c.win then

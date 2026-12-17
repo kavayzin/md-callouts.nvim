@@ -106,9 +106,10 @@ T["набрать, стереть, экранировать, вставить и
   }
   child.setup({ kinds = kinds })
   reference.setup({ kinds = kinds })
+  -- у каждого вида свой цвет: иконка чужой группой видна (находка Э-1 вердикта 7813791596)
   child.lua([[
-    for _, g in ipairs({ "MdCalloutBang", "MdCalloutAsk", "MdCalloutBangBang", "MdCalloutPlus" }) do
-      vim.api.nvim_set_hl(0, g, { fg = 0x123456, bg = 0xfedcba })
+    for i, g in ipairs({ "MdCalloutBang", "MdCalloutAsk", "MdCalloutBangBang", "MdCalloutPlus" }) do
+      vim.api.nvim_set_hl(0, g, { fg = 0x102030 + i * 0x0b0a09, bg = 0xfedcba })
     end
   ]])
   child.cmd("enew | setfiletype markdown")
@@ -126,6 +127,7 @@ T["набрать, стереть, экранировать, вставить и
   child.type_keys("gg0f!a!<Esc>")
   eq(line(1), "- !! купить")
   screen(1, 0, "-  W купить")
+  icon_attr(1, 3, "MdCalloutBangBang")
   marks()
   child.type_keys("u")
   screen(1, 0, "- ✓ купить")
@@ -140,6 +142,7 @@ T["набрать, стереть, экранировать, вставить и
   child.type_keys("o", "- \\+ решено", "<Esc>")
   eq(line(3), "- \\+ решено")
   screen(3, 0, "-  S решено")
+  icon_attr(3, 3, "MdCalloutPlus")
   marks()
   child.type_keys("dd")
 

@@ -222,19 +222,123 @@ T["стенд друга: иконка, одна клетка и текст на
         { at = what, rest = table.concat(row_g, "", t) },
         { at = what, rest = table.concat(row_c, "", t) }
       )
-      -- левее иконки: маркер соседа (`●`) на месте, запись символа — пробелы
-      eq({ at = what, marker = row_g[1] }, { at = what, marker = row_c[1] })
-      for c = 2, t - 3 do
-        eq(
-          { at = what, col = c, cell = row_g[c] == " " or row_g[c] == row_c[c] },
-          { at = what, col = c, cell = true }
-        )
+      -- левее иконки: маркер соседа (`●`, первая непустая ячейка контроля) и всё левее — как в
+      -- контроле; от маркера до иконки — только пробелы (находка Э-2: «пробелы или прежние»
+      -- пропускало остаток записи вроде `- <-✓ three`)
+      local m = 1
+      while vim.trim(row_c[m]) == "" do
+        m = m + 1
+      end
+      eq(
+        { at = what, marker = table.concat(row_g, "", 1, m) },
+        { at = what, marker = table.concat(row_c, "", 1, m) }
+      )
+      for c = m + 1, t - 3 do
+        eq({ at = what, col = c, cell = row_g[c] }, { at = what, col = c, cell = " " })
       end
     else
       eq(
         { line = l[1], screen = table.concat(row_g) },
         { line = l[1], screen = table.concat(row_c) }
       )
+    end
+  end
+end
+
+-- Находки Э-1 и Э-7: атрибуты ячеек сверяются в одном процессе (id screenattr разных процессов не
+-- сравнимы): стенд друга без нас — контроль, затем setup в том же процессе (ленивая загрузка: буфер
+-- открыт, К1 раскрашивает его к возврату). Цвета видов друга — каждый свой (как у его темы).
+-- Иконка — ячейка виртуального текста с группой своего вида; строки, которые не выноски, — те же
+-- атрибуты, что в контроле; в строке выноски маркер соседа (`●`) и всё правее текста — тоже;
+-- чужие группы подсветки — те же.
+local ATTRS = [[
+  local kinds = ...
+  vim.cmd("redraw!")
+  local text, attr = {}, {}
+  for r = 1, vim.o.lines - 2 do
+    text[r], attr[r] = {}, {}
+    for c = 1, vim.o.columns do
+      text[r][c] = vim.fn.screenstring(r, c)
+      attr[r][c] = vim.fn.screenattr(r, c)
+    end
+  end
+  local rows = {}
+  for i = 1, vim.api.nvim_buf_line_count(0) do rows[i] = vim.fn.screenpos(0, i, 1).row end
+  local hl = {}
+  for name, def in pairs(vim.api.nvim_get_hl(0, {})) do
+    if not name:find("^MdCallout") then
+      hl[#hl + 1] = name .. " " .. vim.inspect(def, { newline = "", indent = "" })
+    end
+  end
+  table.sort(hl)
+  -- эталон: ячейка виртуального текста с одной группой вида (плавающее окно поверх, после снимка)
+  local ref = {}
+  local b = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(b, 0, -1, false, { "x" })
+  local ns = vim.api.nvim_create_namespace("exam_ref")
+  for sym, k in pairs(kinds) do
+    vim.api.nvim_buf_clear_namespace(b, ns, 0, -1)
+    vim.api.nvim_buf_set_extmark(b, ns, 0, 0,
+      { virt_text = { { "x", "MdCallout" .. k.name } }, virt_text_pos = "overlay" })
+    local w = vim.api.nvim_open_win(b, false,
+      { relative = "editor", row = 0, col = 0, width = 1, height = 1, style = "minimal" })
+    vim.wo[w].winhighlight = "NormalFloat:Normal"
+    vim.cmd("redraw!")
+    ref[sym] = vim.fn.screenattr(1, 1)
+    vim.api.nvim_win_close(w, true)
+  end
+  vim.api.nvim_buf_delete(b, { force = true })
+  return { text = text, attr = attr, rows = rows, hl = vim.fn.sha256(table.concat(hl, "\n")), ref = ref }
+]]
+
+T["стенд друга в одном процессе: иконка — цвет своего вида, чужие цвета — как без нас"] = function()
+  child.boot(20, 60)
+  child.lua(BOOT, {
+    false,
+    KINDS,
+    vim.tbl_map(function(l)
+      return l[1]
+    end, LINES),
+  })
+  child.lua(
+    [[
+    local kinds = ...
+    local i = 0
+    for _, k in pairs(kinds) do
+      i = i + 1
+      vim.api.nvim_set_hl(0, "MdCallout" .. k.name, { fg = 0x102030 + i * 0x0b0a09, bg = 0xfedcba })
+    end
+  ]],
+    { KINDS }
+  )
+  settled()
+  local control = child.lua(ATTRS, { KINDS })
+  child.lua("require('md_callouts').setup({ kinds = ... })", { KINDS })
+  settled()
+  local got = child.lua(ATTRS, { KINDS })
+  eq(got.hl, control.hl)
+  eq(got.rows, control.rows)
+  for i, l in ipairs(LINES) do
+    local r = control.rows[i]
+    local ac, ag = control.attr[r], got.attr[r]
+    if l[2] then
+      local row_c = control.text[r]
+      local t = find(row_c, l[3], 1)
+      local what = { line = l[1], got = table.concat(got.text[r]) }
+      eq({ at = what, icon = got.text[r][t - 2] }, { at = what, icon = KINDS[l[2]].icon })
+      eq({ at = what, icon_attr = ag[t - 2] }, { at = what, icon_attr = got.ref[l[2]] })
+      -- маркер соседа и всё правее текста выноски — атрибуты контроля
+      local stop = t + vim.fn.strdisplaywidth(l[3])
+      local m = 1
+      while vim.trim(row_c[m]) == "" do
+        m = m + 1
+      end
+      eq(
+        { at = what, marker = vim.list_slice(ag, 1, m), rest = vim.list_slice(ag, stop) },
+        { at = what, marker = vim.list_slice(ac, 1, m), rest = vim.list_slice(ac, stop) }
+      )
+    else
+      eq({ line = l[1], attr = ag }, { line = l[1], attr = ac })
     end
   end
 end

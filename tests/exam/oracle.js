@@ -17,7 +17,10 @@
 //   - слово — знаки от начала абзаца до пробела, таба или конца строки (целиком, не префикс);
 //   - обратная косая перед знаком пунктуации ASCII — запись этого знака (`\+` — символ `+`);
 //     перед любым другим знаком и в конце слова косая остаётся знаком слова (`\a` — это `\a`);
-//   - ссылки на знаки (`&#33;`, `&amp;`) — не запись символа: слово сравнивается как есть.
+//   - ссылки на знаки (`&#33;`, `&amp;`) — не запись символа: слово сравнивается как есть;
+//   - строки документа — строки буфера: конец строки решил Neovim. Знаки \f, \v и \r внутри строки —
+//     обычные знаки слова (находка Э-8 вердикта 7813791596): commonmark.js сам считает \r концом
+//     строки, поэтому разбор получает \r заменённым на U+0001 — тот же один байт без смысла разметки.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -60,6 +63,7 @@ function callouts(doc, symbols) {
   const kinds = new Set(symbols);
   const lines = doc.split("\n");
   const parser = new commonmark.Parser();
+  const parsed = doc.replace(/\r/g, "\u0001");
   // Строки текста каждого абзаца: commonmark.js кладёт строку в абзац через addLine, offset —
   // место после префиксов контейнеров. Ключ — строка и столбец начала абзаца (setext-заголовок
   // из абзаца наследует его sourcepos).
@@ -73,7 +77,7 @@ function callouts(doc, symbols) {
     }
     return addLine.call(this);
   };
-  const root = parser.parse(doc);
+  const root = parser.parse(parsed);
   const out = [];
   const walker = root.walker();
   let ev;

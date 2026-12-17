@@ -9,16 +9,19 @@ local T = MiniTest.new_set({
   hooks = exam.hooks(child, "once", function()
     child.lua([==[
       local probe, gen, spec = require("exam.probe"), require("exam.gen"), require("exam.spec")
+      -- ответ: { fails, checked } — checked — сколько выносок закон проверил (находка Э-8: на пустой
+      -- проекции закон проходит вхолостую)
       _G.law = function(name, from, count)
-        local fails = {}
+        local fails, checked = {}, 0
         for seed = from, from + count - 1 do
           local ok, err = _G[name](gen.doc(seed))
           if not ok then
             fails[#fails + 1] = ("зерно %d: %s\n--- документ ---\n%s"):format(seed, err, table.concat(gen.doc(seed), "⏎\n"))
             break
           end
+          checked = checked + err
         end
-        return fails
+        return { fails = fails, checked = checked }
       end
       -- выноски проекции: { row, col, stop, sym } — якорь символа и вид по цвету строки маркера
       local function callouts(p)
@@ -65,7 +68,7 @@ local T = MiniTest.new_set({
             return false, ("символ %q в %d:%d записан как %q\n%s"):format(sym, row, col, written, probe.diff(got, want))
           end
         end
-        return true
+        return true, #callouts(p)
       end
       -- Слово целиком: символ выноски с буквой следом — уже не символ; снимается ровно эта выноска.
       _G.word = function(lines)
@@ -85,14 +88,15 @@ local T = MiniTest.new_set({
               line:sub(c[2] + 1, stop) .. "x", row, table.concat(after, " "), table.concat(before, " "))
           end
         end
-        return true
+        return true, #callouts(p)
       end
       -- Документ во вложенной цитате («> > » перед каждой строкой, табы как есть) — те же выноски,
       -- якорь и цвет на 4 байта правее. Префикс в 4 колонки сохраняет шаги табов CommonMark
       -- (опыт research: эталон, 0 нарушений на 20 000 документах, 18 254 из них с табами).
       _G.quote = function(lines)
         local want = {}
-        for _, s in ipairs(probe.render(lines)) do
+        local p = probe.render(lines)
+        for _, s in ipairs(p) do
           local kind, row, a, b, rest = s:match("^(%u):(%d+):(%d+):(%d+)(.*)$")
           if kind then
             want[#want + 1] = ("%s:%d:%d:%d%s"):format(kind, row, a + 4, b + 4, rest)
@@ -103,7 +107,7 @@ local T = MiniTest.new_set({
         table.sort(want)
         local got = probe.render(vim.tbl_map(function(l) return "> > " .. l end, lines))
         if not probe.same(got, want) then return false, "во вложенной цитате\n" .. probe.diff(got, want) end
-        return true
+        return true, #callouts(p)
       end
       -- Документ внутри блока кода (забор длиннее любого в документе) — ни одной выноски.
       _G.fenced = function(lines)
@@ -114,7 +118,7 @@ local T = MiniTest.new_set({
           local got = probe.render(copy)
           if #got > 0 then return false, "внутри " .. f:sub(1, 3) .. "…\n" .. probe.diff(got, {}) end
         end
-        return true
+        return true, #callouts(probe.render(lines))
       end
       -- Выноска в строке r зависит только от строк 1..r: обрезка документа после r её не меняет
       -- (опыт research: эталон, 0 нарушений на 250 008 строках).
@@ -128,13 +132,17 @@ local T = MiniTest.new_set({
             return false, ("строка %d: в документе %s, в его начале до неё %s"):format(r, tostring(full[r]), tostring(cut[r]))
           end
         end
-        return true
+        return true, vim.tbl_count(full)
       end
     ]==])
   end),
 })
 
 local COUNT = exam.full and 5000 or 200
+-- Наименьшее число выносок, которое каждый закон обязан проверить на COUNT документах (находка Э-8
+-- вердикта 7813791596): половина того, что эталон видит в этих документах — 108 выносок в 200
+-- документах и 2439 в 5000 (зёрна 3000000…, генератор tests/exam/gen.lua).
+local MIN_CHECKED = exam.full and 1219 or 54
 
 for _, law in ipairs({
   {
@@ -160,9 +168,12 @@ for _, law in ipairs({
 }) do
   T[law[2]] = function()
     child.ensure_setup()
-    exam.fail_if(
-      child.lua("return _G.law(...)", { law[1], 3000000, COUNT }),
-      "закон «" .. law[2] .. "»"
+    local res = child.lua("return _G.law(...)", { law[1], 3000000, COUNT })
+    exam.fail_if(res.fails, "закон «" .. law[2] .. "»")
+    -- закон проверил не меньше MIN_CHECKED выносок: на пустой раскраске он не проходит вхолостую
+    MiniTest.expect.equality(
+      { law = law[1], enough = res.checked >= MIN_CHECKED, checked = res.checked },
+      { law = law[1], enough = true, checked = res.checked }
     )
   end
 end

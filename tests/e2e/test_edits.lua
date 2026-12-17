@@ -7,6 +7,11 @@
 -- (второго открытого буфера) не меняются никогда. Ждёт родитель: правящий Neovim между запросами
 -- простаивает в своём цикле, как у пользователя. В конце цепочки — тишина: метки те же ещё SETTLE_MS,
 -- а взведённых таймеров у плагина нет (К5).
+-- Экран (находка Э-3 вердикта 7813791596): после открытия, каждой SCREEN_EVERY-й правки, последней
+-- и каждой правки особого рода (:e!, undo, redo, несколько за такт, LSP, :g, :s, правка, когда
+-- текущий — свидетель, буфер без окна и его возврат) окно правленого буфера, когда оно у него есть,
+-- не позже SETTLE_MS показывает то же, что окно того же размера, вида и опций с тем же текстом,
+-- раскрашенным с нуля вторым процессом. Метки при этом могут быть верны, а иконки — из кэша.
 -- Быстрый срез — 20 цепочек, полный (bin/exam) — 1000. bin/exam edits <зерно> — одна цепочка.
 local MiniTest = require("mini.test")
 local exam = require("exam.child")
@@ -32,6 +37,49 @@ local T = MiniTest.new_set({
 
 local CHAINS = exam.full and 1000 or 20
 local STEPS = 50
+local SCREEN_EVERY = 10
+local SPECIAL = {
+  ":e!",
+  "undo",
+  "redo",
+  "за такт",
+  "LSP",
+  ":g/",
+  ":%s",
+  "текущий",
+  "без окна",
+  "снова в окне",
+}
+
+local function special(what)
+  for _, w in ipairs(SPECIAL) do
+    if what:find(w, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Экран окна правленого буфера приходит к экрану раскраски с нуля во втором процессе не позже
+-- SETTLE_MS (ждёт родитель). Ответ — nil или { got, want } первого расхождения.
+local function screen_converge(lines)
+  local got = child.probe("chain_screen")
+  if got == vim.NIL or got == nil then
+    return nil
+  end
+  local want = reference.probe("render_screen", lines, got.view)
+  local deadline = vim.uv.hrtime() + probe.SETTLE_MS * 1e6
+  while not probe.same(got.text, want) do
+    if vim.uv.hrtime() > deadline then
+      return { got = got.text, want = want }
+    end
+    vim.uv.sleep(2)
+    got = child.probe("chain_screen")
+    if got == vim.NIL or got == nil then
+      return nil
+    end
+  end
+end
 
 -- Метки правленого буфера и свидетеля приходят к ожиданию не позже SETTLE_MS (ждёт родитель).
 local function converge(want, witness)
@@ -67,10 +115,34 @@ local function chain(seed, timers0)
       table.concat(lines, "⏎\n")
     )
   end
+  local function screen_fail(step, what, d, lines)
+    child.probe("chain_done")
+    local rows = {}
+    for r = 1, math.max(#d.got, #d.want) do
+      if d.got[r] ~= d.want[r] then
+        rows[#rows + 1] = ("экран %2d: %q\n  с нуля: %q"):format(
+          r,
+          d.got[r] or "",
+          d.want[r] or ""
+        )
+      end
+    end
+    return ("зерно %d, шаг %d (%s): метки верны, экран не равен экрану раскраски с нуля\n%s\n--- документ ---\n%s"):format(
+      seed,
+      step,
+      what,
+      table.concat(rows, "\n"),
+      table.concat(lines, "⏎\n")
+    )
+  end
   local want = reference.probe("render", start.lines)
   local got = converge(want, witness)
   if got then
     return fail(0, "открытие", got, want, start.lines)
+  end
+  local d = screen_converge(start.lines)
+  if d then
+    return screen_fail(0, "открытие", d, start.lines)
   end
   local what, lines = "открытие", start.lines
   for step = 1, STEPS do
@@ -80,6 +152,12 @@ local function chain(seed, timers0)
     got = converge(want, witness)
     if got then
       return fail(step, what, got, want, lines)
+    end
+    if step % SCREEN_EVERY == 0 or step == STEPS or special(what) then
+      d = screen_converge(lines)
+      if d then
+        return screen_fail(step, what, d, lines)
+      end
     end
   end
   -- тишина после последней правки: те же метки ещё SETTLE_MS, отложенной работы не осталось

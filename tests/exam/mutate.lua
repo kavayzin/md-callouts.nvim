@@ -1,10 +1,13 @@
 -- Э7. Мутанты: каждое правило плагина обязано уронить хотя бы один тест быстрого среза.
--- Мутант — одна правка одного места кода в lua/md_callouts/{domain,application,infrastructure}
--- (правила перерисовки живут не только в домене — находка Н7 вердикта 7811418625):
+-- Мутант — одна правка одного места кода в lua/md_callouts/{domain,application,infrastructure,interface}
+-- и в фасаде lua/md_callouts/init.lua (правила перерисовки живут не только в домене — находка Н7
+-- вердикта 7811418625; setup, disable и защита от повторной установки — в interface и фасаде —
+-- находка Э-6 вердикта 7813791596):
 --   сравнение (== ~= < <= > >=), связка (and/or — только словом целиком), отрицание (not),
 --   истина (true/false), целое число (n → n + 1), арифметика (+ - * / % — бинарные),
 --   длина (#x → 1+#x), строка ("abc" → "", "" → "_"), шаблон Lua в строке (%a → %A и другие
---   классы, ^ и $ по краям, * + - ?), поле таблицы (t.f → t.f_mutant).
+--   классы, ^ и $ по краям, * + - ?), поле таблицы (t.f → t.f_mutant), удалённый оператор (строка
+--   вызова или присваивания без `local`, целиком на одной строке, — пустая строка).
 -- Комментарии (и многострочные --[[ ]]) и длинные строки [[ ]] не трогаются.
 -- Мутанты правят копию дерева во временном каталоге: рабочее дерево не меняется никогда, откат
 -- не нужен и прерывание (Ctrl-C, kill) ничего не портит.
@@ -18,8 +21,13 @@
 -- сжимает его до одного документа (находка Н8).
 package.path = vim.fn.getcwd() .. "/tests/?.lua;" .. package.path
 local root = vim.fn.getcwd()
-local RINGS =
-  { "lua/md_callouts/domain", "lua/md_callouts/application", "lua/md_callouts/infrastructure" }
+local RINGS = {
+  "lua/md_callouts/domain",
+  "lua/md_callouts/application",
+  "lua/md_callouts/infrastructure",
+  "lua/md_callouts/interface",
+}
+local FACADE = "lua/md_callouts/init.lua"
 local EQUIVALENT = "tests/exam/mutants_equivalent.txt"
 
 local files = {}
@@ -34,6 +42,9 @@ if #files == 0 then
       .. " нет кода — мутировать нечего"
   )
   os.exit(1)
+end
+if vim.fn.filereadable(root .. "/" .. FACADE) == 1 then
+  files[#files + 1] = root .. "/" .. FACADE
 end
 
 local SWAP = {
@@ -162,6 +173,46 @@ local function sites(line, long)
   return out, nil
 end
 
+-- Удалённый оператор: строка — вызов или присваивание (не `local`, не начало блока), скобки
+-- закрыты в ней же. Ответ — место { начало, конец, замена, что } или nil.
+local KEYWORDS = {
+  ["local"] = true,
+  ["return"] = true,
+  ["if"] = true,
+  ["for"] = true,
+  ["while"] = true,
+  ["end"] = true,
+  ["else"] = true,
+  ["elseif"] = true,
+  ["until"] = true,
+  ["repeat"] = true,
+  ["do"] = true,
+  ["function"] = true,
+  ["goto"] = true,
+  ["break"] = true,
+}
+local function statement(line)
+  local indent = #line:match("^%s*")
+  local body = vim.trim(line)
+  local first = body:match("^[%a_][%w_]*")
+  if not first or KEYWORDS[first] or body:find("%f[%w_]function%f[^%w_]") then
+    return nil
+  end
+  local bare = body:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''"):gsub("%-%-.*$", "")
+  for _, pair in ipairs({ { "%(", "%)" }, { "{", "}" }, { "%[", "%]" } }) do
+    local _, open = bare:gsub(pair[1], "")
+    local _, close = bare:gsub(pair[2], "")
+    if open ~= close then
+      return nil
+    end
+  end
+  local call = bare:match("^[%w_%.:%[%]\"']+%b()$") ~= nil
+  local assign = bare:match("^[%w_%.%[%]\"', ]+=[^=]") ~= nil
+  if call or assign then
+    return { indent + 1, #line, "", "оператор удалён" }
+  end
+end
+
 -- Ключ мутанта: файл:номер строки | строка без отступа | столбец | что. Номер строки различает
 -- одинаковые строки (находка Н7: без него они делили одну запись эквивалентного).
 local function key(file, ln, line, s)
@@ -175,7 +226,12 @@ for _, f in ipairs(files) do
   local long
   for ln, line in ipairs(vim.fn.readfile(f)) do
     local found
+    local inside = long
     found, long = sites(line, long)
+    local st = not inside and statement(line)
+    if st then
+      found[#found + 1] = st
+    end
     for _, s in ipairs(found) do
       mutants[#mutants + 1] =
         { file = rel, ln = ln, line = line, site = s, key = key(rel, ln, line, s) }

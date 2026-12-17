@@ -17,27 +17,31 @@ local child = exam.new()
 
 local T = MiniTest.new_set({ hooks = exam.hooks(child) })
 
--- { строка, байт начала зазора после маркера, текст после разделителя (nil — выноска без текста) };
--- обычный пункт — без зазора. Вердикты строк сверены с эталоном.
+-- { строка, байт начала зазора после маркера, текст после разделителя (nil — выноска без текста),
+-- символ }; обычный пункт — без зазора. Вердикты строк сверены с эталоном.
 local LINES = {
-  { "- ! abc def", 1, "abc def" },
+  { "- ! abc def", 1, "abc def", "!" },
   { "- abc def" },
-  { "- !! important", 1, "important" },
-  { "- -> next step", 1, "next step" },
-  { "- \\+ solved", 1, "solved" },
-  { "- <-> three", 1, "three" },
-  { "1. \\# hash", 2, "hash" },
-  { "> - \\-\\> quoted", 3, "quoted" },
-  { "-\t? tab gap", 1, "tab gap" },
-  { ">\t-\t@ tabs", 3, "tabs" },
-  { "   - % indented", 4, "indented" },
-  { "  12) !! num", 5, "num" },
-  { "- !", 1 },
+  { "- !! important", 1, "important", "!!" },
+  { "- -> next step", 1, "next step", "->" },
+  { "- \\+ solved", 1, "solved", "+" },
+  { "- <-> three", 1, "three", "<->" },
+  { "1. \\# hash", 2, "hash", "#" },
+  { "> - \\-\\> quoted", 3, "quoted", "->" },
+  { "-\t? tab gap", 1, "tab gap", "?" },
+  { ">\t-\t@ tabs", 3, "tabs", "@" },
+  { "   - % indented", 4, "indented", "%" },
+  { "  12) !! num", 5, "num", "!!" },
+  { "- &\tafter tab", 1, "after tab", "&" },
+  { "- !", 1, nil, "!" },
 }
 local SYMBOLS = { "!", "?", "&", "@", "%", "!!", "->", "+", "#", "<->" }
--- Цвет групп видов на экране: отличный от любой подсветки markdown (все виды — одним цветом:
--- эталонная ячейка группы вида одна).
-local KIND_FG, KIND_BG = 0x123456, 0xfedcba
+-- Цвет групп видов на экране: у каждого вида свой, отличный от любой подсветки markdown (находка
+-- Э-1 вердикта 7813791596: при одном цвете на все виды иконка чужой группой неотличима).
+local KIND_BG = 0xfedcba
+local function kind_fg(i)
+  return 0x102030 + i * 0x0b0a09
+end
 
 -- В дочернем Neovim: снимок ячеек (текст и атрибуты) и позиции до setup.
 local GRAB = [[
@@ -112,54 +116,117 @@ local GRAB = [[
       if ok then return cells[i][1] end
     end
   end
-  local function last_nonblank(g, row)
-    for c = #g.text[row], 1, -1 do
+  local function last_nonblank(g, row, lo, hi)
+    for c = hi, lo, -1 do
       if vim.trim(g.text[row][c]) ~= "" then return c end
     end
   end
 ]]
 
+-- case.windows — окна одного буфера рядом (vsplit), у каждого свои опции, курсор и ширина;
+-- case.current — номер текущего окна (по умолчанию первое). Без windows — одно окно с case.wo и
+-- case.cursor.
 local function run(case, icon, lines)
   child.boot(case.lines or 18, case.columns or 40)
-  case.fg, case.bg = KIND_FG, KIND_BG
+  case.bg = KIND_BG
+  case.fg = {}
+  for i, sym in ipairs(SYMBOLS) do
+    case.fg[sym] = kind_fg(i)
+  end
   lines = lines or LINES
   return child.lua(GRAB .. [[
     local case, icon, lines, symbols = ...
-    local buf = vim.api.nvim_get_current_buf()
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.tbl_map(function(l) return l[1] end, lines))
+    local api = vim.api
+    if case.escape_query then
+      -- запрос nvim-treesitter (LazyVim), как на стенде друга: косая экранирования скрыта и в 0.12.7
+      local q = vim.fn.tempname()
+      vim.fn.mkdir(q .. "/queries/markdown_inline", "p")
+      vim.fn.writefile({
+        "; extends",
+        '((backslash_escape) @conceal (#offset! @conceal 0 0 0 -1) (#set! conceal ""))',
+      }, q .. "/queries/markdown_inline/highlights.scm")
+      vim.opt.rtp:append(q)
+    end
+    local buf = api.nvim_get_current_buf()
+    api.nvim_buf_set_lines(buf, 0, -1, false, vim.tbl_map(function(l) return l[1] end, lines))
     vim.bo.filetype = "markdown"
     -- tree-sitter разбирает вставку markdown_inline отложенно: без полного разбора косая в `\+` ещё
     -- не скрыта и снимок «до» не тот (опыт research)
     vim.treesitter.get_parser(0):parse(true)
-    for k, v in pairs(case.wo or {}) do vim.wo[k] = v end
-    for k, v in pairs(case.o or {}) do vim.o[k] = v end
-    -- группы видов — своим цветом, отличным от любой подсветки markdown
-    for _, k in pairs(require("exam.probe").KINDS) do
-      vim.api.nvim_set_hl(0, "MdCallout" .. k.name, { fg = case.fg, bg = case.bg })
+    local specs = case.windows or { { wo = case.wo, cursor = case.cursor } }
+    local wins = { api.nvim_get_current_win() }
+    for i = 2, #specs do
+      vim.cmd("rightbelow vsplit")
+      wins[i] = api.nvim_get_current_win()
     end
-    if case.cursor then vim.api.nvim_win_set_cursor(0, case.cursor) end
+    for i, sp in ipairs(specs) do
+      local w = wins[i]
+      if sp.width then api.nvim_win_set_width(w, sp.width) end
+      for k, v in pairs(sp.wo or {}) do vim.wo[w][k] = v end
+    end
+    for k, v in pairs(case.o or {}) do vim.o[k] = v end
+    local cur = case.current or 1
+    api.nvim_set_current_win(wins[cur])
+    -- группы видов — каждая своим цветом, отличным от любой подсветки markdown
+    local probe = require("exam.probe")
+    for _, k in pairs(probe.KINDS) do
+      api.nvim_set_hl(0, "MdCallout" .. k.name, { fg = 0x0f0f0f, bg = case.bg })
+    end
+    for sym, fg in pairs(case.fg) do
+      api.nvim_set_hl(0, "MdCallout" .. probe.KINDS[sym].name, { fg = fg, bg = case.bg })
+    end
+    local function place()
+      for i, sp in ipairs(specs) do
+        local w = wins[i]
+        if sp.cursor then api.nvim_win_set_cursor(w, sp.cursor) end
+      end
+    end
+    place()
     local before = grid()
-    -- предпосылка: видна ли косая записи `\+` (строка 5) до setup
-    local p5 = vim.api.nvim_buf_line_count(0) >= 5 and vim.fn.screenpos(0, 5, 1) or { row = 0 }
+    -- предпосылка: видна ли косая записи `\+` (строка 5) до setup — в первом окне
+    local p5 = api.nvim_buf_line_count(0) >= 5 and vim.fn.screenpos(wins[1], 5, 1) or { row = 0 }
     local backslash = p5.row > 0 and table.concat(before.text[p5.row]):find("\\+", 1, true) ~= nil
     local pos = {}
-    for i, l in ipairs(lines) do
-      if l[2] then
-        local g = vim.fn.screenpos(0, i, l[2] + 1)
-        local m = vim.fn.screenpos(0, i, (l[1]:find("[-*+%d]") or 1))
-        local p = { lnum = i, row = g.row, g = g.col, m = m.col }
-        if l[3] then p.t = find(before, g.row, l[3], g.col) else p.e = last_nonblank(before, g.row) end
-        pos[#pos + 1] = p
+    for w, win in ipairs(wins) do
+      local lo = api.nvim_win_get_position(win)[2] + 1
+      local hi = lo + api.nvim_win_get_width(win) - 1
+      for i, l in ipairs(lines) do
+        if l[2] then
+          local line = l[1]
+          -- запись символа: от первого непробельного байта после зазора до пробела, таба или конца
+          local s0 = l[2]
+          while line:sub(s0 + 1, s0 + 1):match("[ \t]") do s0 = s0 + 1 end
+          local sep = line:find("[ \t]", s0 + 1)
+          local g = vim.fn.screenpos(win, i, l[2] + 1)
+          local p = { lnum = i, win = w, row = g.row, g = g.col, lo = lo, hi = hi, sym = l[4] ~= vim.NIL and l[4] or nil }
+          -- текст — строка; nil в середине списка приходит по RPC как vim.NIL
+          if type(l[3]) == "string" then
+            p.t = find(before, g.row, l[3], g.col)
+            -- ячейка разделителя: левее текста на ширину разделителя в этом окне (virtcol). screenpos
+            -- в 0.12.7 не учитывает скрытие в нетекущем окне (опыт research), текст — по снимку
+            local from = line:find("[^ \t]", sep)
+            local vs = vim.fn.virtcol({ i, sep }, 1, win)[1]
+            local vt = vim.fn.virtcol({ i, from }, 1, win)[1]
+            p.s = p.t and p.t - (vt - vs)
+          else
+            p.e = last_nonblank(before, g.row, lo, hi)
+          end
+          pos[#pos + 1] = p
+        end
       end
     end
     local kinds = {}
-    for _, s in ipairs(symbols) do kinds[s] = { name = require("exam.probe").KINDS[s].name, icon = icon } end
+    for _, s in ipairs(symbols) do kinds[s] = { name = probe.KINDS[s].name, icon = icon } end
     require("md_callouts").setup({ kinds = kinds })
-    if case.cursor then vim.api.nvim_win_set_cursor(0, case.cursor) end
-    local p2 = vim.fn.screenpos(0, math.min(2, vim.api.nvim_buf_line_count(0)), 1)
+    place()
+    local p2 = vim.fn.screenpos(wins[1], math.min(2, api.nvim_buf_line_count(0)), 1)
     local after = grid()
-    local ref = refs({ { { "MdCalloutBang", 50 } } }, "virt")[1]
-    return { backslash = backslash, before = before, after = after, pos = pos, width = vim.fn.strdisplaywidth(icon), plain = p2.row, plain_col = p2.col, kind_attr = ref }
+    local specs_ref = {}
+    for i, s in ipairs(symbols) do specs_ref[i] = { { "MdCallout" .. probe.KINDS[s].name, 50 } } end
+    local ids = refs(specs_ref, "virt")
+    local kind_attr = {}
+    for i, s in ipairs(symbols) do kind_attr[s] = ids[i] end
+    return { backslash = backslash, before = before, after = after, pos = pos, width = vim.fn.strdisplaywidth(icon), plain = p2.row, plain_col = p2.col, kind_attr = kind_attr }
   ]], { case, icon, lines, SYMBOLS })
 end
 
@@ -167,9 +234,11 @@ local function check(res, icon, lines)
   local b, a = res.before, res.after
   local free = {} -- [row][col] = true: ячейка вправе измениться
   for _, p in ipairs(res.pos) do
-    local what = { line = (lines or LINES)[p.lnum][1] }
+    local what = { line = (lines or LINES)[p.lnum][1], window = p.win }
     free[p.row] = free[p.row] or {}
-    local stop = p.t and p.t - 2 or p.e
+    -- иконка кончается в ячейке перед разделителем (пробел или таб любой ширины), у выноски без
+    -- текста — в последней ячейке записи
+    local stop = p.s and p.s - 1 or p.e
     local first = stop - res.width + 1
     eq({ at = what, room = first >= p.g }, { at = what, room = true })
     local cells = {}
@@ -177,17 +246,20 @@ local function check(res, icon, lines)
       free[p.row][c] = true
       cells[#cells + 1] = a.text[p.row][c]
     end
-    -- иконка кончается перед разделителем; разделитель и текст — прежние (проверка ниже)
+    -- разделитель и текст — прежние (проверка ниже)
     eq({ at = what, icon = table.concat(cells) }, { at = what, icon = icon })
+    -- от зазора до иконки — только пробелы: ни одного видимого знака записи (`- <-✓ three` — неверно,
+    -- находка Э-2)
     for c = p.g, first - 1 do
       free[p.row][c] = true
-      if a.text[p.row][c] ~= " " and a.text[p.row][c] ~= b.text[p.row][c] then
-        eq({ at = what, col = c, gap = a.text[p.row][c] }, { at = what, col = c, gap = " " })
-      end
+      eq({ at = what, col = c, gap = a.text[p.row][c] }, { at = what, col = c, gap = " " })
     end
-    -- иконка — в группе вида (MdCallout<имя>), как ячейка с одной этой группой (находка Н5);
-    -- текст выноски окрашен (обычный пункт — нет, проверка ниже)
-    eq({ at = what, icon_attr = a.attr[p.row][first] }, { at = what, icon_attr = res.kind_attr })
+    -- иконка — в группе своего вида (MdCallout<имя>), как ячейка с одной этой группой (находки Н5,
+    -- Э-1); текст выноски окрашен (обычный пункт — нет, проверка ниже)
+    eq(
+      { at = what, icon_attr = a.attr[p.row][first] },
+      { at = what, icon_attr = res.kind_attr[p.sym] }
+    )
     if p.t then
       eq(
         { at = what, text_colored = a.attr[p.row][p.t] ~= b.attr[p.row][p.t] },
@@ -264,6 +336,55 @@ for _, case in ipairs(CASES) do
       -- рантайм 0.13 прячет косую экранирования (queries/markdown_inline/highlights.scm); 0.12.7 — нет
       local hides = case.hides and vim.fn.has("nvim-0.13") == 1
       eq({ backslash_visible = res.backslash }, { backslash_visible = not hides })
+      check(res, icon)
+    end
+  end
+end
+
+-- Находка Э-2: два окна одного буфера рядом — у каждого свои conceallevel, concealcursor, курсор и
+-- ширина; раскладка верна в каждом. Строка курсора открывает скрытое только в текущем окне.
+local SPLITS = {
+  {
+    name = "conceallevel 0 в текущем окне, 2 в соседнем",
+    windows = {
+      { wo = { conceallevel = 0 }, width = 44 },
+      { wo = { conceallevel = 2, concealcursor = "nc" } },
+    },
+  },
+  {
+    name = "conceallevel 2 в текущем окне, 0 в соседнем",
+    windows = {
+      { wo = { conceallevel = 2, concealcursor = "nc" }, width = 44 },
+      { wo = { conceallevel = 0 } },
+    },
+  },
+  {
+    name = "conceallevel 2 в обоих, курсор текущего на \\+, курсор соседнего на \\#",
+    windows = {
+      { wo = { conceallevel = 2, concealcursor = "" }, cursor = { 5, 0 }, width = 44 },
+      { wo = { conceallevel = 2, concealcursor = "" }, cursor = { 7, 0 } },
+    },
+  },
+  {
+    name = "текущее — правое узкое с conceallevel 3; левое — conceallevel 1, list, number",
+    windows = {
+      { wo = { conceallevel = 1, list = true, number = true }, width = 52 },
+      { wo = { conceallevel = 3, concealcursor = "n" }, cursor = { 8, 0 } },
+    },
+    current = 2,
+  },
+}
+
+-- Косую прячет и запрос LazyVim (как на стенде): иначе в 0.12.7 окна по скрытию не различаются.
+for _, case in ipairs(SPLITS) do
+  case.lines, case.columns, case.escape_query = 20, 80, true
+  for _, icon in ipairs({ "✓", "🔥" }) do
+    T[("два окна одного буфера: %s, иконка %s шириной %d"):format(
+      case.name,
+      icon,
+      vim.fn.strdisplaywidth(icon)
+    )] = function()
+      local res = run(case, icon)
       check(res, icon)
     end
   end

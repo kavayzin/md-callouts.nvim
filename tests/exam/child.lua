@@ -15,7 +15,8 @@ function M.new()
   function child.boot(lines, columns)
     child.restart({ "-u", "tests/init.lua" })
     child.o.lines, child.o.columns = lines or 24, columns or 80
-    child.lua("require('exam.probe').clear_errors()")
+    -- К2: обёртки сообщений — до загрузки плагина (находка Э-4)
+    child.lua("require('exam.probe').watch_messages(); require('exam.probe').clear_errors()")
   end
   -- setup с видами экзамена (tests/exam/probe.lua) поверх opts.
   function child.setup(opts)
@@ -38,7 +39,8 @@ function M.new()
   function child.probe(fn, ...)
     return child.lua("return require('exam.probe')." .. fn .. "(...)", { ... })
   end
-  -- К2 (находка Н9): ошибки дочернего Neovim — сообщения, автокоманды, таймеры — роняют кейс.
+  -- К2 (находки Н9, Э-4): ошибки и предупреждения дочернего Neovim — :messages, nvim_echo и
+  -- vim.notify из кода плагина, v:errmsg — роняют кейс (исключения — probe.RUNTIME_NOISE).
   function child.assert_clean()
     if not child.is_running() then
       return
