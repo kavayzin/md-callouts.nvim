@@ -109,23 +109,25 @@
 
 Настройка с 11 видами: символы `!` `?` `@` `+` `~` `!!` `^` `$` `&` `->` `-`.
 Кода совместимости нет: настройка записывается заново. Цвет вида задаётся
-группой темы (`theme`); иконки -- любой знак из Nerd Font. >lua
+опцией `color` (`#rrggbb`); иконки -- знак из Nerd Font. >lua
     require("md_callouts").setup({
       kinds = {
-        ["!"] = { name = "Important", icon = "󰀦", theme = "DiagnosticError" },
-        ["?"] = { name = "Question", icon = "󰋗", theme = "DiagnosticWarn" },
-        ["@"] = { name = "Person", icon = "󰀄", theme = "Identifier" },
-        ["+"] = { name = "Plus", icon = "󰐕", theme = "DiagnosticOk" },
-        ["~"] = { name = "Misc", icon = "󰇘", theme = "Comment" },
-        ["!!"] = { name = "Urgent", icon = "󰈸", theme = "ErrorMsg" },
-        ["^"] = { name = "Up", icon = "󰁝", theme = "Special" },
-        ["$"] = { name = "Money", icon = "󰈀", theme = "String" },
-        ["&"] = { name = "Note", icon = "󰎚", theme = "DiagnosticInfo" },
-        ["->"] = { name = "Next", icon = "󰁔", theme = "Function" },
-        ["-"] = { name = "Minus", icon = "󰍴", theme = "DiagnosticHint" },
+        ["!"] = { name = "Important", icon = "", color = "#e0af68" },
+        ["?"] = { name = "Question", icon = "", color = "#7aa2f7" },
+        ["@"] = { name = "Person", icon = "", color = "#7dcfff" },
+        ["+"] = { name = "Plus", icon = "", color = "#9ece6a" },
+        ["~"] = { name = "Misc", icon = "", color = "#f7768e" },
+        ["!!"] = { name = "Urgent", icon = "", color = "#f7768e" },
+        ["^"] = { name = "Up", icon = "", color = "#ff9e64" },
+        ["$"] = { name = "Money", icon = "", color = "#bb9af7" },
+        ["&"] = { name = "Note", icon = "", color = "#ffd166" },
+        ["->"] = { name = "Next", icon = "", color = "#ffd166" },
+        ["-"] = { name = "Minus", icon = "", color = "#f7768e" },
       },
     })
 <
+Цвет `color` нужен с `termguicolors` (в LazyVim включён); без него вместо
+`color` задайте `theme` (группу темы).
 В документе `+` и `-` пишутся с косой: `- \+ плюс`, `- \- минус`.
 
 ==============================================================================
