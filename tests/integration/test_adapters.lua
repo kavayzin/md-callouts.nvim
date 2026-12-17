@@ -73,37 +73,72 @@ T["метки: replace до конца буфера чистит и метки �
   eq(res, 0)
 end
 
--- Ширины окна под tree-sitter: в `- \+ a` косая записи `\+` скрыта по conceal.
+-- Ширины окна: скрытие задаёт чужая метка с `conceal` на байте 2 (`\` записи `\+`); cchar — по случаю.
 local WIDTHS = [[
   local real = require("md_callouts.infrastructure.view").new()
   local win = vim.api.nvim_get_current_win()
   local view = {
     cells = function(w, ...) return real.cells(w == 0 and win or w, ...) end,
   }
-  vim.bo.filetype = "markdown"
-  vim.treesitter.get_parser(0):parse(true)
+  local other = vim.api.nvim_create_namespace("other")
+  local function hide(cchar)
+    vim.api.nvim_buf_clear_namespace(0, other, 0, -1)
+    vim.api.nvim_buf_set_extmark(0, other, 0, 2, { end_col = 3, conceal = cchar })
+  end
   local function widths(level, cursor_row, cocu)
     vim.wo.conceallevel, vim.wo.concealcursor = level, cocu or ""
     vim.api.nvim_win_set_cursor(0, { cursor_row, 0 })
     return { view.cells(0, 0, 2, 3), view.cells(0, 0, 3, 4), view.cells(0, 0, 1, 2) }
   end
+  hide("")
 ]]
 
-T["окно: косая записи скрыта по conceallevel — 0 не скрыто, 1 одна клетка, 2 клетка только с cchar, 3 ноль"] = function()
+T["окно: скрытый знак — при conceallevel 0 не скрыт, 1 одна клетка, 2 клетка только с cchar, 3 ноль"] = function()
   lines({ "- \\+ a", "x" })
   local res = child.lua(WIDTHS .. [[
-    return { widths(0, 2), widths(1, 2), widths(2, 2), widths(3, 2) }
+    local plain = { widths(0, 2), widths(1, 2), widths(2, 2), widths(3, 2) }
+    hide("c")
+    return { plain, { widths(1, 2), widths(2, 2), widths(3, 2) } }
   ]])
   -- ячейки: байт 2 (`\`), байт 3 (`+`), байт 1 (пробел зазора)
-  eq(res[1], { 1, 1, 1 })
-  eq(res[2], { 1, 1, 1 })
-  eq(res[3], { 0, 1, 1 })
-  eq(res[4], { 0, 1, 1 })
+  eq(res[1], { { 1, 1, 1 }, { 1, 1, 1 }, { 0, 1, 1 }, { 0, 1, 1 } })
+  eq(res[2], { { 1, 1, 1 }, { 1, 1, 1 }, { 0, 1, 1 } })
+end
+
+T["окно: серия подряд скрытых знаков — одна клетка"] = function()
+  lines({ "- \\\\+ a", "x" })
+  local res = child.lua(WIDTHS .. [[
+    vim.api.nvim_buf_set_extmark(0, other, 0, 2, { end_col = 4, conceal = "" })
+    vim.wo.conceallevel = 1
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    return { view.cells(0, 0, 2, 4), view.cells(0, 0, 2, 5) }
+  ]])
+  eq(res, { 1, 2 })
+end
+
+T["окно: захват tree-sitter с conceal скрывает знак, как чужая метка"] = function()
+  lines({ "- \\+ a", "x" })
+  local res = child.lua([[
+    vim.treesitter.query.set("markdown_inline", "highlights", '((backslash_escape) @string.escape (#set! conceal ""))')
+    vim.bo.filetype = "markdown"
+    vim.treesitter.start(0, "markdown")
+    vim.treesitter.get_parser(0):parse(true)
+    local win = vim.api.nvim_get_current_win()
+    local view = require("md_callouts.infrastructure.view").new()
+    vim.wo.conceallevel = 1
+    vim.api.nvim_win_set_cursor(win, { 2, 0 })
+    local one = view.cells(win, 0, 2, 3)
+    vim.wo.conceallevel = 3
+    return { one, view.cells(win, 0, 2, 3), view.cells(win, 0, 3, 4) }
+  ]])
+  -- узел backslash_escape — оба байта `\\+`: скрыта вся запись
+  eq(res, { 1, 0, 0 })
 end
 
 T["окно: строка курсора не скрывает при пустом concealcursor и скрывает, когда режим в нём; соседнее окно скрывает"] = function()
   lines({ "- \\+ a", "x" })
   local res = child.lua(WIDTHS .. [[
+    hide("")
     local on_cursor = widths(3, 1, "")
     local with_cocu = widths(3, 1, "n")
     vim.cmd("vsplit")
