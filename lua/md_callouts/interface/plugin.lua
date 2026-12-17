@@ -2,6 +2,8 @@
 local Options = require("md_callouts.domain.options")
 local paint_buffer = require("md_callouts.application.paint_buffer")
 local draw_line = require("md_callouts.application.draw_line")
+local inspect_line = require("md_callouts.application.inspect_line")
+local command = require("md_callouts.interface.command")
 local buffer = require("md_callouts.infrastructure.buffer")
 local marks = require("md_callouts.infrastructure.marks")
 local store = require("md_callouts.infrastructure.store")
@@ -10,6 +12,7 @@ local canvas = require("md_callouts.infrastructure.canvas")
 local highlights = require("md_callouts.infrastructure.highlights")
 local watch = require("md_callouts.infrastructure.watch")
 local provider = require("md_callouts.infrastructure.provider")
+local neighbours = require("md_callouts.infrastructure.neighbours")
 
 local M = {}
 local H = {}
@@ -20,6 +23,9 @@ local GENERATION = vim.g.md_callouts_generation
 
 -- Рабочее состояние после `setup`: значения домена и собранные адаптеры; `nil` — `setup` не звали.
 local current
+
+-- Текст отказа последнего `setup`; `nil` после верного (его читает `:checkhealth`).
+local refused
 
 ---Текст отказа: «md_callouts: kinds[<ключ>].icon: <значение> — правило». Запись значения — только здесь (П-3).
 ---@param refusal md_callouts.Refusal
@@ -91,8 +97,10 @@ end
 function M.setup(opts)
   local options, refusal = Options.new(opts)
   if not options then
-    error(H.text(refusal), 0)
+    refused = H.text(refusal)
+    error(refused, 0)
   end
+  refused = nil
   current = {
     options = options,
     ports = {
@@ -103,6 +111,7 @@ function M.setup(opts)
       canvas = canvas.new(),
     },
   }
+  command.register(M)
   H.arm()
 end
 
@@ -121,6 +130,41 @@ function M.disable()
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     paint_buffer.clear(current.ports, buf)
   end
+end
+
+---Состояние для команды и `:checkhealth`: настроен ли плагин, включён ли (есть ли подписки), набор видов,
+---текст отказа последнего `setup`. Флага «включён» нет: ответ — по подпискам К6.
+---@return {configured:boolean, enabled:boolean, kinds:md_callouts.Kinds|nil, refusal:string|nil}
+---@hsl command
+function M.status()
+  local ok, found = pcall(vim.api.nvim_get_autocmds, { group = "md_callouts" })
+  return {
+    configured = current ~= nil,
+    enabled = ok and #found > 0,
+    kinds = current and current.options.kinds,
+    refusal = refused,
+  }
+end
+
+---Разбор строки `row` (с 0) буфера: то же значение, по которому идёт раскраска.
+---@param buf integer
+---@param row integer
+---@return md_callouts.Diagnosis
+---@hsl command
+function M.inspect(buf, row)
+  return inspect_line.run(current.ports, current.options.kinds, buf, row)
+end
+
+---Чужие метки (не наши) по namespace: на строке `row` (с 0) или, без `row`, на всех строках с выносками буфера.
+---@param buf integer
+---@param row integer|nil
+---@return {id:integer, name:string|nil, count:integer}[]
+---@hsl command
+function M.neighbours(buf, row)
+  if row == nil then
+    return neighbours.on_callouts(buf)
+  end
+  return neighbours.on_row(buf, row)
 end
 
 return M

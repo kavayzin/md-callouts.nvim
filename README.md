@@ -39,3 +39,7 @@ bin/check        # инструменты, формат, линтер, тест�
 | Повторный `setup`/`FileType`/`:Lazy reload`/`:e`/`:e!` не множат подписок (каждый `attach` — новый номер, прежняя отцепляется; `on_detach` и `on_reload` — один обработчик); `disable` снимает всё | `interface/plugin.lua`, `infrastructure/watch.lua`, `infrastructure/provider.lua` |
 | Снимок выгруженного буфера не остаётся в памяти | `interface/plugin.lua` (`BufUnload`), `application/paint_buffer.lua` (`clear`) |
 | Кольца: в `domain` и `application` нет `vim`; зависимости только внутрь | `selene-pure.toml` (второй проход `bin/check`), схема `hsa` |
+| Команда `:MdCallouts enable\|disable\|toggle` — те же вызовы, что `enable()` и `disable()`; своего флага нет, «включён» читается по подпискам | `interface/command.lua`, `interface/plugin.lua` (`status`) |
+| Разбор строки (`:[N]MdCallouts inspect`) и раскраска — одно значение: тот же `Snapshot.scan`; причина «не выноска» — часть значения домена | `domain/diagnosis.lua` (`Diagnosis.of`), `application/inspect_line.lua` |
+| Чужие метки строки — по namespace, безымянные по номеру; эфемерные метки соседей API не отдаёт | `infrastructure/neighbours.lua` |
+| `:checkhealth md_callouts` — версия Neovim, принята ли настройка (текст отказа последнего `setup`), соседи на строках выносок; только чтение | `health.lua` → `interface/health.lua` |
