@@ -1,7 +1,28 @@
---# selene: allow(unused_variable)
 -- Адаптер порта холста над Neovim. Каркас #2.
 
+local namespace = require("md_callouts.infrastructure.namespace")
+
 local M = {}
+local H = {}
+
+---Столбец окна начала символа (с 0) для покрытия с таба: `virt_text_win_col` считается от первой клетки текста.
+---@param win integer
+---@param row integer
+---@param col integer
+---@return integer
+---@hsl command
+function H.win_col(win, row, col)
+  local start = (
+    vim.api.nvim_win_call(win, function()
+      return vim.fn.virtcol({ row + 1, col + 1 }, true)[1]
+    end)
+  )
+  return start
+    - 1
+    - vim.api.nvim_win_call(win, function()
+      return vim.fn.winsaveview().leftcol
+    end)
+end
 
 ---Адаптер: ephemeral `nvim_buf_set_extmark` с `virt_text_pos = "overlay"`, `hl_mode = "replace"`,
 ---в кадре decoration provider. Договор холста (П-8): метка ставится по байту покрытия
@@ -11,7 +32,21 @@ local M = {}
 ---@return md_callouts.CanvasPort
 ---@hsl command
 function M.new()
-  error("не сделано: шаг 10", 0)
+  return {
+    cover = function(win, buf, row, cover, group)
+      local opts = {
+        virt_text = { { cover.text, group } },
+        virt_text_pos = "overlay",
+        hl_mode = "replace",
+        ephemeral = true,
+      }
+      local first = vim.api.nvim_buf_get_text(buf, row, cover.col, row, cover.col + 1, {})[1]
+      if first == "\t" then
+        opts.virt_text_win_col = H.win_col(win, row, cover.col)
+      end
+      vim.api.nvim_buf_set_extmark(buf, namespace.id(), row, cover.col, opts)
+    end,
+  }
 end
 
 return M

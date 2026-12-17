@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Пользовательские вызовы и точка сборки адаптеров. Каркас #2.
 local Options = require("md_callouts.domain.options")
 local paint_buffer = require("md_callouts.application.paint_buffer")
@@ -13,6 +12,71 @@ local watch = require("md_callouts.infrastructure.watch")
 local provider = require("md_callouts.infrastructure.provider")
 
 local M = {}
+local H = {}
+
+-- Поколение модуля: номер этой установки; подписки прежнего модуля (`:Lazy reload`) видят чужое и отцепляются.
+vim.g.md_callouts_generation = (vim.g.md_callouts_generation or 0) + 1
+local GENERATION = vim.g.md_callouts_generation
+
+-- Рабочее состояние после `setup`: значения домена и собранные адаптеры; `nil` — `setup` не звали.
+local current
+
+---Текст отказа: «md_callouts: kinds[<ключ>].icon: <значение> — правило». Запись значения — только здесь (П-3).
+---@param refusal md_callouts.Refusal
+---@return string
+---@hsl pure
+function H.text(refusal)
+  local path = {}
+  for i, step in ipairs(refusal.path) do
+    if i == 2 and refusal.path[1] == "kinds" then
+      path[#path + 1] = "[" .. vim.inspect(step) .. "]"
+    else
+      path[#path + 1] = (i > 1 and "." or "") .. tostring(step)
+    end
+  end
+  return ("md_callouts: %s: %s — %s"):format(
+    table.concat(path),
+    vim.inspect(refusal.value),
+    refusal.reason
+  )
+end
+
+---Раскрасить буфер с нуля и следить за его правками.
+---@param buf integer
+---@hsl command
+function H.track(buf)
+  local ports, kinds = current.ports, current.options.kinds
+  paint_buffer.full(ports, kinds, buf)
+  watch.attach(buf, function(changed, edit)
+    paint_buffer.edited(ports, kinds, changed, edit)
+  end, function(reloaded)
+    paint_buffer.full(ports, kinds, reloaded)
+  end, GENERATION)
+end
+
+---Включить: группы, автокоманды FileType, провайдер; открытые буферы нужных типов — раскрасить к возврату.
+---@hsl command
+function H.arm()
+  local options, ports = current.options, current.ports
+  highlights.define(options.kinds)
+  vim.api.nvim_create_autocmd("FileType", {
+    group = vim.api.nvim_create_augroup("md_callouts", { clear = true }),
+    pattern = options.filetypes,
+    callback = function(args)
+      H.track(args.buf)
+    end,
+  })
+  provider.start(function(win, buf, row)
+    draw_line.run(ports, options.kinds, win, buf, row)
+  end)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if
+      vim.api.nvim_buf_is_loaded(buf) and vim.tbl_contains(options.filetypes, vim.bo[buf].filetype)
+    then
+      H.track(buf)
+    end
+  end
+end
 
 ---`setup(opts)`: проверить настройку в `Options.new` (отказ — `error` с понятным текстом при `setup`, без следа
 ---в буфере), собрать адаптеры (единственное место сборки), поставить группы, автокоманды FileType, слежение и
@@ -23,19 +87,38 @@ local M = {}
 ---@param opts table|nil
 ---@hsl command
 function M.setup(opts)
-  error("не сделано: шаг 12", 0)
+  local options, refusal = Options.new(opts)
+  if not options then
+    error(H.text(refusal), 0)
+  end
+  current = {
+    options = options,
+    ports = {
+      buffer = buffer.new(),
+      marks = marks.new(),
+      store = store.new(),
+      view = view.new(),
+      canvas = canvas.new(),
+    },
+  }
+  H.arm()
 end
 
 ---Раскрасить открытые буферы и следить снова (К6).
 ---@hsl command
 function M.enable()
-  error("не сделано: шаг 12", 0)
+  H.arm()
 end
 
 ---Снять свои метки, подписки, провайдера и отложенные проходы; правки и новые буферы не раскрашиваются (К6).
 ---@hsl command
 function M.disable()
-  error("не сделано: шаг 12", 0)
+  vim.api.nvim_clear_autocmds({ group = "md_callouts" })
+  watch.detach_all()
+  provider.stop()
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    paint_buffer.clear(current.ports, buf)
+  end
 end
 
 return M
