@@ -10,13 +10,14 @@ local CHUNK = 512
 ---паттерн «инкрементальный лексер с точками синхронизации»). Пересчёт даёт тот же снимок, что и разбор с нуля.
 ---Снимок публичен (#7: inspect и раскраска делят один разбор).
 ---Хранение (П-2) — список кусков (паттерн «верёвка»: неизменные куски общие у старого и нового снимка). Кусок —
----окно `from + 1 .. from + count` в паре параллельных массивов `states` и `paintings` (второй разрежен, только у
----выносок); массивы не меняют, окна разных кусков делят один массив. Разбор с нуля кладёт все строки в одну пару
+---окно `from + 1 .. from + count` в паре параллельных массивов `states` и `paintings` (второй разрежен: ключ есть
+---только у выноски, nil в него не пишут — LuaJIT заводит узел и под nil, замер на 100 000 строк: 35 мс против 4);
+---массивы не меняют, окна разных кусков делят один массив. Разбор с нуля кладёт все строки в одну пару
 ---массивов и режет её на окна; пересчёт после правки кладёт в новую пару только строки своих кусков — от начала
 ---куска с `first` до конца куска со строкой схождения — и берёт прочие куски старого снимка как есть, поэтому
----правка строки не зависит от длины документа. Кусок, кроме последнего, не короче `CHUNK / 2` строк:
----короткий пересобранный отрезок забирает следующий кусок. На строку без смены состояния память не берётся —
----запись ссылается на то же значение `State`.
+---правка строки не зависит от длины документа. Пересобранный отрезок режется поровну на куски не длиннее `CHUNK`,
+---поэтому кусков прибавляется только от вставки строк, удаление их не прибавляет. На строку без смены состояния
+---память не берётся — запись ссылается на то же значение `State`.
 ---Поля (читает только сам `Snapshot`; снаружи — методы): `chunks` — куски по порядку; `starts[k]` — номер (с 0)
 ---первой строки куска `k`; `count` — строк в тексте.
 ---@class md_callouts.Snapshot
@@ -65,12 +66,14 @@ function Snapshot.scan(lines, kinds)
     states[i] = state
     local painting
     state, painting = scan.line(state, lines[i], kinds)
-    paintings[i] = painting
+    if painting then
+      paintings[i] = painting
+    end
   end
   return Snapshot.of({}, 0, states, paintings, #lines, 1)
 end
 
----Кусок со строкой `row` (с 0, `0 <= row < count`): двоичный поиск по `starts`.
+---Кусок со строкой `row` (с 0): двоичный поиск по `starts`; за концом текста — последний кусок (у пустого снимка — 1).
 ---@param row integer
 ---@return integer k
 function Snapshot:chunk(row)
@@ -108,76 +111,81 @@ function Snapshot:rescan(edit, line_count, line_at, kinds)
   local chunks, starts = self.chunks, self.starts
   local first = math.min(edit.first, self.count, line_count)
   -- пересобираются строки с начала куска, где `first` (за концом прежнего текста — последнего куска)
-  local keep = #chunks == 0 and 0 or self:chunk(math.min(first, self.count - 1)) - 1
+  local keep = self:chunk(first) - 1
   local states, paintings, n = {}, {}, 0
   local function take(k, i) -- строка `i` (с 1) куска `k` прежнего снимка — в новые массивы
     local c = chunks[k]
     n = n + 1
-    states[n], paintings[n] = c.states[c.from + i], c.paintings[c.from + i]
+    states[n] = c.states[c.from + i]
+    if c.paintings[c.from + i] then
+      paintings[n] = c.paintings[c.from + i]
+    end
   end
-  for row = starts[keep + 1] or 0, first - 1 do
-    take(keep + 1, row - starts[keep + 1] + 1)
+  for i = 1, first - (starts[keep + 1] or 0) do
+    take(keep + 1, i)
   end
   -- состояние в начале строки `first` (с 0): прежнее, а за концом прежнего текста — после его последней строки
-  local state = self:state(first)
-  if state == nil then
-    state = first == 0 and State.initial()
-      or scan.line(self:state(first - 1), line_at(first - 1), kinds)
+  local state
+  if first < self.count then
+    state = self:state(first)
+  elseif first == 0 then
+    state = State.initial()
+  else
+    state = scan.line(self:state(first - 1), line_at(first - 1), kinds)
   end
   local row = first
   while row < line_count do
-    if row >= edit.last_new then
-      local old = self:state(row - delta)
-      if old ~= nil and state:equals(old) then
-        break
-      end
+    if
+      row >= edit.last_new
+      and row - delta < self.count
+      and state:equals(self:state(row - delta))
+    then
+      break
     end
     n = n + 1
     states[n] = state
     local painting
     state, painting = scan.line(state, line_at(row), kinds)
-    paintings[n] = painting
+    if painting then
+      paintings[n] = painting
+    end
     row = row + 1
   end
   local stop, resume = row, #chunks + 1
   if stop < line_count then
-    -- до конца куска со строкой схождения; короткий отрезок забирает и следующий кусок
+    -- до конца куска со строкой схождения
     local k = self:chunk(stop - delta)
     for i = stop - delta - starts[k] + 1, chunks[k].count do
       take(k, i)
     end
     resume = k + 1
-    if n < CHUNK / 2 and resume <= #chunks then
-      for i = 1, chunks[resume].count do
-        take(resume, i)
-      end
-      resume = resume + 1
-    end
   end
   local last = math.min(math.max(stop, edit.last_new + 1), line_count)
   return Snapshot.of(chunks, keep, states, paintings, n, resume), { first = first, last = last }
 end
 
----@param row integer  строка с 0
----@return md_callouts.State|nil  состояние в начале строки; nil за концом текста
-function Snapshot:state(row)
-  if row < 0 or row >= self.count then
-    return nil
-  end
+---Кусок со строкой `row` (с 0, `row < count`) и номер строки в его массивах.
+---@param row integer
+---@return table chunk
+---@return integer i
+function Snapshot:locate(row)
   local k = self:chunk(row)
   local c = self.chunks[k]
-  return c.states[c.from + row - self.starts[k] + 1]
+  return c, c.from + row - self.starts[k] + 1
 end
 
----@param row integer  строка с 0
+---@param row integer  строка с 0, `row < count`
+---@return md_callouts.State  состояние в начале строки
+function Snapshot:state(row)
+  local c, i = self:locate(row)
+  return c.states[i]
+end
+
+---@param row integer  строка с 0, `row < count`
 ---@return md_callouts.Painting|nil
 function Snapshot:painting(row)
-  if row < 0 or row >= self.count then
-    return nil
-  end
-  local k = self:chunk(row)
-  local c = self.chunks[k]
-  return c.paintings[c.from + row - self.starts[k] + 1]
+  local c, i = self:locate(row)
+  return c.paintings[i]
 end
 
 ---@return integer

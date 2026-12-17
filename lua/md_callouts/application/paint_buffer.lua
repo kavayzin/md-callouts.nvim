@@ -4,7 +4,8 @@ local Snapshot = require("md_callouts.domain.snapshot")
 local M = {}
 local H = {}
 
----Раскраски строк `first`..`last` (не включая) снимка по строкам: разреженная таблица «строка → раскраска».
+---Раскраски строк `first`..`last` (не включая) снимка по строкам: разреженная таблица «строка → раскраска»; nil
+---в неё не пишут (LuaJIT заводит узел и под nil — см. `Snapshot`).
 ---@param snapshot md_callouts.Snapshot
 ---@param first integer
 ---@param last integer
@@ -13,7 +14,10 @@ local H = {}
 function H.paintings(snapshot, first, last)
   local out = {}
   for row = first, math.min(last, snapshot:line_count()) - 1 do
-    out[row] = snapshot:painting(row)
+    local painting = snapshot:painting(row)
+    if painting then
+      out[row] = painting
+    end
   end
   return out
 end

@@ -23,6 +23,19 @@ T["слитая правка: ответ включает строку last_new,
   eq(dirty, { first = 0, last = 4 })
 end
 
+T["пересчёт пустого текста после вставки строк равен разбору с нуля"] = function()
+  local new = { "- ! a", "  b" }
+  local snapshot, dirty = Snapshot.scan({}, kinds):rescan(Edit.new(0, 0, 2), #new, function(row)
+    return new[row + 1]
+  end, kinds)
+  local whole = Snapshot.scan(new, kinds)
+  eq(dirty, { first = 0, last = 2 })
+  eq(snapshot:line_count(), 2)
+  for row = 0, 1 do
+    eq(snapshot:painting(row), whole:painting(row))
+  end
+end
+
 -- Закон пересчёта на случайных цепочках правок: после каждой (одиночной или слитой за такт) снимок равен
 -- разбору с нуля по каждой строке, а строки вне ответа сохраняют прежнюю раскраску (их метки Neovim двигает
 -- сам). Документ длиннее нескольких кусков снимка: правки режут и сшивают куски. Зерно падения — в тексте.

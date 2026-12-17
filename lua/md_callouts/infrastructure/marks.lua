@@ -9,7 +9,8 @@ local COLOR_PRIORITY = 90
 local M = {}
 
 ---Адаптер: `nvim_buf_set_extmark` только в namespace «md_callouts» (К2): якорь без отображения (К3), при `icon_space` — метка «после иконки вторая клетка» (#5; пробел виден, пока иконка не снята — `space`) и метка
----цвета с приоритетом ниже tree-sitter, `hl_group` — группа вида (К4). Чужие namespace не читает и не чистит.
+---цвета с приоритетом ниже tree-sitter, `hl_group` — группа вида (К4). Обе метки — в строке начала: `end_row`
+---не задают (так по умолчанию; поле лишнее на десятках тысяч меток при открытии). Чужие namespace не читает и не чистит.
 ---@param icon_space boolean  настройка #5: вторая клетка после иконки
 ---@return md_callouts.MarkPort
 ---@hsl command
@@ -23,14 +24,12 @@ function M.new(icon_space)
         local painting = paintings[row]
         if painting then
           vim.api.nvim_buf_set_extmark(buf, ns, row, painting.color.col, {
-            end_row = row,
             end_col = painting.color.end_col,
             hl_group = painting.kind.group,
             priority = COLOR_PRIORITY,
           })
           if painting.anchor then
             vim.api.nvim_buf_set_extmark(buf, ns, row, painting.anchor.col, {
-              end_row = row,
               end_col = painting.anchor.end_col,
             })
             if painting.text and Painting.after(icon_space) > 1 then
