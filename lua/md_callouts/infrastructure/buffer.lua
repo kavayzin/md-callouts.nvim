@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Адаптер порта буфера над Neovim. Каркас #2.
 
 local M = {}
@@ -7,7 +6,15 @@ local M = {}
 ---@return md_callouts.BufferPort
 ---@hsl command
 function M.new()
-  error("не сделано: шаг 10", 0)
+  return {
+    line_count = vim.api.nvim_buf_line_count,
+    lines = function(buf, first, last)
+      return vim.api.nvim_buf_get_lines(buf, first, last, false)
+    end,
+    line_at = function(buf, row)
+      return vim.api.nvim_buf_get_lines(buf, row, row + 1, false)[1]
+    end,
+  }
 end
 
 return M

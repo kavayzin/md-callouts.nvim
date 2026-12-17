@@ -1,4 +1,3 @@
---# selene: allow(unused_variable)
 -- Адаптер памяти снимков. Каркас #2.
 
 ---Память снимков по буферам: таблица буфер → снимок. Единственное хранилище «последнего снимка»; снимки
@@ -9,7 +8,18 @@ local Store = {}
 
 ---@return md_callouts.StorePort
 function Store.new()
-  error("не сделано: шаг 7", 0)
+  local snapshots = {}
+  return {
+    get = function(buf)
+      return snapshots[buf]
+    end,
+    put = function(buf, snapshot)
+      snapshots[buf] = snapshot
+    end,
+    drop = function(buf)
+      snapshots[buf] = nil
+    end,
+  }
 end
 
 return Store

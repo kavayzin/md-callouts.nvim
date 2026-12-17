@@ -1,8 +1,22 @@
---# selene: allow(unused_variable)
 -- Сценарии «раскрасить буфер». Каркас #2.
 local Snapshot = require("md_callouts.domain.snapshot")
 
 local M = {}
+local H = {}
+
+---Раскраски строк `first`..`last` (не включая) снимка по строкам: разреженная таблица «строка → раскраска».
+---@param snapshot md_callouts.Snapshot
+---@param first integer
+---@param last integer
+---@return table<integer, md_callouts.Painting>
+---@hsl pure
+function H.paintings(snapshot, first, last)
+  local out = {}
+  for row = first, math.min(last, snapshot:line_count()) - 1 do
+    out[row] = snapshot:painting(row)
+  end
+  return out
+end
 
 ---Раскраска с нуля: строки буфера → снимок → метки; снимок кладётся в память. Синхронна: результат виден к
 ---возврату (К1). Сначала `marks.clear(buf)`, затем постановка: после `:e!` в укоротившемся файле меток ниже
@@ -12,7 +26,15 @@ local M = {}
 ---@param buf integer
 ---@hsl command
 function M.full(ports, kinds, buf)
-  error("не сделано: шаг 8", 0)
+  ports.marks.clear(buf)
+  local snapshot = Snapshot.scan(ports.buffer.lines(buf, 0, ports.buffer.line_count(buf)), kinds)
+  ports.store.put(buf, snapshot)
+  ports.marks.replace(
+    buf,
+    0,
+    snapshot:line_count(),
+    H.paintings(snapshot, 0, snapshot:line_count())
+  )
 end
 
 ---Раскраска после правки: пересчёт снимка от правленой строки до схождения, метки строк из ответа `Snapshot:rescan` (П-6).
@@ -23,7 +45,13 @@ end
 ---@param edit md_callouts.Edit
 ---@hsl command
 function M.edited(ports, kinds, buf, edit)
-  error("не сделано: шаг 8", 0)
+  local snapshot, dirty = ports.store
+    .get(buf)
+    :rescan(edit, ports.buffer.line_count(buf), function(row)
+      return ports.buffer.line_at(buf, row)
+    end, kinds)
+  ports.store.put(buf, snapshot)
+  ports.marks.replace(buf, dirty.first, dirty.last, H.paintings(snapshot, dirty.first, dirty.last))
 end
 
 ---Снятие раскраски: свои метки и снимок буфера (disable, выгрузка буфера). Решение по снимку мёртвого буфера:
@@ -34,7 +62,8 @@ end
 ---@param buf integer
 ---@hsl command
 function M.clear(ports, buf)
-  error("не сделано: шаг 8", 0)
+  ports.marks.clear(buf)
+  ports.store.drop(buf)
 end
 
 return M
