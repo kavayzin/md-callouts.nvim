@@ -1,10 +1,12 @@
 -- Э4 и критерий 3. Экран дочернего Neovim по ячейкам: иконка вида на месте записи символа любой длины
--- (1–3 знака, с косой и без) и ширины 1 и 2 не сдвигает текст и не съедает разделитель до него —
--- после иконки ровно одна клетка пробела, при conceallevel 0–3 (tree-sitter прячет косую в `\+`),
+-- (1–3 знака, с косой и без) и ширины 1 и 2 — при conceallevel 0–3 (tree-sitter прячет косую в `\+`),
 -- курсоре на строке, wrap и nowrap, number, list, табах. Ячейки до setup и после сравниваются целиком:
---   - иконка кончается в ячейке перед разделителем (пробелом) перед текстом; у выноски без текста —
---     в последней ячейке записи символа;
---   - от зазора после маркера до иконки — пробелы или прежние ячейки (скрытая запись символа);
+--   - иконка кончается в первой видимой ячейке записи символа: столбец иконок от символа не зависит
+--     (решение владельца 18.12.2026);
+--   - от зазора после маркера до иконки — пробелы;
+--   - остаток записи (видимые ячейки после первой): окно скрывает знаки строки без следа (conceallevel 2
+--     и 3, скрытие в строке действует) — остатка нет, всё правее сдвинуто влево ровно на его ширину;
+--     иначе остаток — пробелы, правее всё на месте;
 --   - все прочие ячейки (маркер, разделитель, текст, номера, другие строки) — прежние;
 --   - атрибуты: от маркера до конца текста выноски — одни (цвет вида): иконка, зазор и текст в одной
 --     группе (находка Н5: атрибуты ячеек иконки и зазора сверяются); обычный пункт — прежний.
@@ -34,6 +36,7 @@ local LINES = {
   { "  12) !! num", 5, "num", "!!" },
   { "- &\tafter tab", 1, "after tab", "&" },
   { "- !", 1, nil, "!" },
+  { "- !!\tlong tab", 1, "long tab", "!!" },
 }
 local SYMBOLS = { "!", "?", "&", "@", "%", "!!", "->", "+", "#", "<->" }
 -- Цвет групп видов на экране: у каждого вида свой, отличный от любой подсветки markdown (находка
@@ -199,6 +202,13 @@ local function run(case, icon, lines)
           local sep = line:find("[ \t]", s0 + 1)
           local g = vim.fn.screenpos(win, i, l[2] + 1)
           local p = { lnum = i, win = w, row = g.row, g = g.col, lo = lo, hi = hi, sym = l[4] ~= vim.NIL and l[4] or nil }
+          -- первая видимая ячейка записи: сразу за зазором
+          p.f = g.col + vim.fn.virtcol({ i, s0 + 1 }, 1, win)[1] - vim.fn.virtcol({ i, l[2] + 1 }, 1, win)[1]
+          -- скрывает ли окно знаки этой строки без следа
+          local on_cursor = win == wins[cur] and vim.api.nvim_win_get_cursor(win)[1] == i
+          p.hides = vim.wo[win].conceallevel >= 2
+            and (not on_cursor or vim.wo[win].concealcursor:find("n", 1, true) ~= nil)
+          p.tab = sep ~= nil and line:sub(sep, sep) == "\t"
           -- текст — строка; nil в середине списка приходит по RPC как vim.NIL
           if type(l[3]) == "string" then
             p.t = find(before, g.row, l[3], g.col)
@@ -236,23 +246,40 @@ local function check(res, icon, lines)
   for _, p in ipairs(res.pos) do
     local what = { line = (lines or LINES)[p.lnum][1], window = p.win }
     free[p.row] = free[p.row] or {}
-    -- иконка кончается в ячейке перед разделителем (пробел или таб любой ширины), у выноски без
-    -- текста — в последней ячейке записи
-    local stop = p.s and p.s - 1 or p.e
-    local first = stop - res.width + 1
+    -- иконка кончается в первой видимой ячейке записи
+    local first = p.f - res.width + 1
     eq({ at = what, room = first >= p.g }, { at = what, room = true })
-    local cells = {}
-    for c = first, stop do
-      free[p.row][c] = true
-      cells[#cells + 1] = a.text[p.row][c]
+    eq(
+      { at = what, icon = table.concat(a.text[p.row], "", first, p.f) },
+      { at = what, icon = icon }
+    )
+    -- от зазора до иконки — только пробелы
+    eq(
+      { at = what, gap = table.concat(a.text[p.row], "", p.g, first - 1) },
+      { at = what, gap = (" "):rep(first - p.g) }
+    )
+    -- остаток записи: ячейки от первой видимой до разделителя (пробел или таб любой ширины), у выноски
+    -- без текста — до последней ячейки записи. Скрыт — всё правее сдвинуто влево на его ширину (разделитель-таб
+    -- Neovim удлиняет на скрытое: таб сдвинут, текст за ним на месте); иначе — пробелы, правее — прежнее.
+    -- Ни одного видимого знака записи (`- ✓-> three` — неверно, находка Э-2)
+    local rest = (p.s and p.s - 1 or p.e) - p.f
+    local shift = p.hides and not p.tab and rest or 0
+    local want = {}
+    for c = p.f + 1, p.hi do
+      local from = c + shift
+      if p.hides and p.tab and c < p.t then
+        from = c + rest < p.t and c + rest or nil
+      elseif from <= p.f + rest or from > p.hi then
+        from = nil
+      end
+      want[#want + 1] = from and b.text[p.row][from] or " "
     end
-    -- разделитель и текст — прежние (проверка ниже)
-    eq({ at = what, icon = table.concat(cells) }, { at = what, icon = icon })
-    -- от зазора до иконки — только пробелы: ни одного видимого знака записи (`- <-✓ three` — неверно,
-    -- находка Э-2)
-    for c = p.g, first - 1 do
+    eq(
+      { at = what, right = table.concat(a.text[p.row], "", p.f + 1, p.hi) },
+      { at = what, right = table.concat(want) }
+    )
+    for c = p.g, p.hi do
       free[p.row][c] = true
-      eq({ at = what, col = c, gap = a.text[p.row][c] }, { at = what, col = c, gap = " " })
     end
     -- иконка — в группе своего вида (MdCallout<имя>), как ячейка с одной этой группой (находки Н5,
     -- Э-1); текст выноски окрашен (обычный пункт — нет, проверка ниже)
@@ -262,7 +289,7 @@ local function check(res, icon, lines)
     )
     if p.t then
       eq(
-        { at = what, text_colored = a.attr[p.row][p.t] ~= b.attr[p.row][p.t] },
+        { at = what, text_colored = a.attr[p.row][p.t - shift] ~= b.attr[p.row][p.t] },
         { at = what, text_colored = true }
       )
     end
@@ -318,6 +345,12 @@ local CASES = {
     name = "conceallevel 3, курсор вне выносок",
     wo = { conceallevel = 3, concealcursor = "" },
     cursor = { 2, 0 },
+    hides = true,
+  },
+  {
+    name = "conceallevel 2, list, cursorline, курсор на символе, concealcursor n",
+    wo = { conceallevel = 2, concealcursor = "n", list = true, cursorline = true },
+    cursor = { 4, 2 },
     hides = true,
   },
   { name = "tabstop 2", o = { tabstop = 2 } },
@@ -388,6 +421,173 @@ for _, case in ipairs(SPLITS) do
       check(res, icon)
     end
   end
+end
+
+-- Первая ячейка экранной строки, с которой в ней начинается text.
+local function cell(row, text)
+  for c = 1, #row do
+    if vim.startswith(table.concat(row, "", c), text) then
+      return c
+    end
+  end
+end
+
+-- Закон столбца (решение владельца 18.12.2026): записи символов из 1, 2 и 3 знаков, с косой и без, в одном
+-- документе — иконки кончаются в одном столбце при любом conceallevel. При 2 и 3 и текст у всех в одном
+-- столбце: после иконки ровно одна клетка. При 0 и 1 текст на прежнем месте, остаток записи — пробелы.
+local RECORDS = {
+  { "!", "!" },
+  { "!!", "!!" },
+  { "->", "->" },
+  { "<->", "<->" },
+  { "\\+", "+" },
+  { "\\-\\>", "->" },
+  { "\\<\\-\\>", "<->" },
+}
+for level = 0, 3 do
+  for _, icon in ipairs({ "✓", "🔥" }) do
+    T[("столбец иконок один у символов из 1–3 знаков, с косой и без: conceallevel %d, иконка %s шириной %d"):format(
+      level,
+      icon,
+      vim.fn.strdisplaywidth(icon)
+    )] = function()
+      local lines = { { "обычный" }, { "" } }
+      for _, r in ipairs(RECORDS) do
+        lines[#lines + 1] = { "- " .. r[1] .. " текст", 1, "текст", r[2] }
+      end
+      local res = run({ wo = { conceallevel = level } }, icon, lines)
+      for i, r in ipairs(RECORDS) do
+        local was, now = res.before.text[i + 2], res.after.text[i + 2]
+        local at, text = cell(now, icon), cell(now, "текст")
+        eq(
+          { record = r[1], icon_end = at and at + res.width - 1, text = text },
+          { record = r[1], icon_end = 3, text = level >= 2 and 5 or cell(was, "текст") }
+        )
+        eq(
+          { record = r[1], after_icon = table.concat(now, "", 4, text - 1) },
+          { record = r[1], after_icon = (" "):rep(text - 4) }
+        )
+      end
+    end
+  end
+end
+
+-- Первый знак записи шириной 2: иконка кончается в его первой ячейке, вторая — пробел.
+T["символ с широким первым знаком: иконка в его первой ячейке, вторая — пробел, остаток по правилу"] = function()
+  child.boot(8, 40)
+  child.api.nvim_buf_set_lines(
+    0,
+    0,
+    -1,
+    false,
+    { "- 🔥 a", "- 🔥! b", "- 中 c", "- 中! d", "", "x" }
+  )
+  child.bo.filetype = "markdown"
+  child.api.nvim_win_set_cursor(0, { 6, 0 })
+  child.lua([[require("md_callouts").setup({ kinds = {
+    ["🔥"] = { name = "Fire", icon = "✓" },
+    ["🔥!"] = { name = "FireBang", icon = "✓" },
+    ["中"] = { name = "Mid", icon = "★" },
+    ["中!"] = { name = "MidBang", icon = "🌊" },
+  } })]])
+  for level, want in pairs({
+    [0] = { "- ✓  a", "- ✓   b", "- ★  c", "-🌊   d" },
+    [1] = { "- ✓  a", "- ✓   b", "- ★  c", "-🌊   d" },
+    [2] = { "- ✓  a", "- ✓  b", "- ★  c", "-🌊  d" },
+    [3] = { "- ✓  a", "- ✓  b", "- ★  c", "-🌊  d" },
+  }) do
+    child.wo.conceallevel = level
+    local got = child.lua([[
+      vim.cmd("redraw!")
+      local out = {}
+      for r = 1, 4 do
+        local s = {}
+        for c = 1, vim.o.columns do s[c] = vim.fn.screenstring(r, c) end
+        out[r] = vim.trim(table.concat(s))
+      end
+      return out
+    ]])
+    eq({ level = level, rows = got }, { level = level, rows = want })
+  end
+end
+
+-- Строки выделения окна буфера не скрывают знаков, если в concealcursor нет «v» (так рисует Neovim, в том
+-- числе в соседнем окне того же буфера): остаток записи там — пробелы, ни одного видимого знака записи.
+-- Кадр — без принудительной перерисовки, как у пользователя.
+T["выделение в двух окнах одного буфера: остаток записи в его строках — пробелы, в прочих скрыт"] = function()
+  child.boot(10, 60)
+  child.api.nvim_buf_set_lines(
+    0,
+    0,
+    -1,
+    false,
+    { "- -> раз", "- -> два", "- <-> три", "- -> пять", "", "x" }
+  )
+  child.bo.filetype = "markdown"
+  child.lua([[
+    vim.treesitter.get_parser(0):parse(true)
+    vim.cmd("rightbelow vsplit")
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do vim.wo[w].conceallevel = 2 end
+    vim.cmd("wincmd p")
+    require("md_callouts").setup({
+      kinds = { ["->"] = { name = "Next", icon = "✓" }, ["<->"] = { name = "Both", icon = "✓" } },
+      reveal = { cursor_line = false, modes = {} },
+    })
+  ]])
+  local HID, SHOWN =
+    {
+      "- ✓ раз",
+      "- ✓ два",
+      "- ✓ три",
+      "- ✓ пять",
+    }, {
+      "- ✓  раз",
+      "- ✓  два",
+      "- ✓   три",
+      "- ✓  пять",
+    }
+  -- shown[n] — строки окна n (с 1), где скрытия нет
+  local function rows(what, shown)
+    local got = child.lua([[
+      local out = {}
+      for n, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local lo = vim.api.nvim_win_get_position(w)[2]
+        out[n] = {}
+        for r = 1, 4 do
+          local s = {}
+          for c = lo + 1, lo + vim.api.nvim_win_get_width(w) do s[#s + 1] = vim.fn.screenstring(r, c) end
+          out[n][r] = (table.concat(s):gsub("%s+$", ""))
+        end
+      end
+      return out
+    ]])
+    local want = { {}, {} }
+    for n = 1, 2 do
+      for r = 1, 4 do
+        want[n][r] = vim.tbl_contains(shown[n], r) and SHOWN[r] or HID[r]
+      end
+    end
+    eq({ what = what, rows = got }, { what = what, rows = want })
+  end
+  child.type_keys("6G")
+  rows("без выделения", { {}, {} })
+  child.type_keys("2G")
+  rows("курсор в строке 2", { { 2 }, {} })
+  child.type_keys("V")
+  rows("V", { { 2 }, { 2 } })
+  child.type_keys("j")
+  rows("V, j", { { 2, 3 }, { 2, 3 } })
+  child.type_keys("k", "k")
+  rows("V, вверх", { { 1, 2 }, { 1, 2 } })
+  child.type_keys("<Esc>")
+  rows("<Esc>", { { 1 }, {} })
+  child.type_keys("gh")
+  rows("gh", { { 1 }, { 1 } })
+  child.type_keys("<Esc>")
+  child.cmd("set concealcursor=nv")
+  child.type_keys("2G", "V", "j")
+  rows("V, j при concealcursor=nv", { {}, { 2, 3 } })
+  child.type_keys("<Esc>")
 end
 
 T["ширина иконки — по ambiwidth окна: ◆ при ambiwidth=double занимает две ячейки"] = function()

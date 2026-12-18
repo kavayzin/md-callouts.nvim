@@ -16,8 +16,25 @@ function H.mode_letter()
   return mode == "c" and "c" or "n"
 end
 
----Скрывает ли окно знаки строки: `conceallevel` не 0, а строка курсора текущего окна скрыта только если
----`concealcursor` содержит букву режима (в остальных окнах курсор скрытие не снимает).
+---Лежит ли строка в выделении (Visual и Select): Neovim снимает скрытие с его строк во всех окнах буфера.
+---@param win integer
+---@param row integer
+---@return boolean
+---@hsl command
+function H.selected(win, row)
+  if
+    vim.api.nvim_win_get_buf(win) ~= vim.api.nvim_get_current_buf()
+    or not vim.fn.mode():find("^[vV\22sS\19]")
+  then
+    return false
+  end
+  local from, to = vim.fn.line("v"), vim.fn.line(".")
+  return math.min(from, to) <= row + 1 and row + 1 <= math.max(from, to)
+end
+
+---Скрывает ли окно знаки строки: `conceallevel` не 0; строка выделения скрыта, только если в `concealcursor` есть
+---`v`, строка курсора текущего окна — только если в нём есть буква режима (в остальных окнах курсор скрытие не
+---снимает).
 ---@param win integer
 ---@param row integer
 ---@return boolean
@@ -26,10 +43,14 @@ function H.conceals(win, row)
   if vim.wo[win].conceallevel == 0 then
     return false
   end
+  local concealcursor = vim.wo[win].concealcursor
+  if not concealcursor:find("v", 1, true) and H.selected(win, row) then
+    return false
+  end
   if win ~= vim.api.nvim_get_current_win() or vim.api.nvim_win_get_cursor(win)[1] - 1 ~= row then
     return true
   end
-  return vim.wo[win].concealcursor:find(H.mode_letter(), 1, true) ~= nil
+  return concealcursor:find(H.mode_letter(), 1, true) ~= nil
 end
 
 ---Скрытые байты строки: байт с 0 → `cchar` скрытия ("" — без него). Чужие метки с `conceal` и захваты
@@ -148,7 +169,7 @@ end
 
 ---Адаптер: ширина байтов в окне с учётом настоящего скрытия — захваты tree-sitter с `conceal`
 ---(`get_parser`, `query.get`, `iter_captures`, `get_range`: есть в 0.12.7 и в 0.13.0), чужие метки с `conceal`,
----`conceallevel` и `concealcursor` именно этого окна, строка курсора этого окна, `virtcol` для табов. Правило скрытия — как в порте окна (П-9: уровень 1 — серия скрытых
+---`conceallevel` и `concealcursor` именно этого окна, строка курсора этого окна, выделение, `virtcol` для табов. Правило скрытия — как в порте окна (П-9: уровень 1 — серия скрытых
 ---байтов одна клетка, уровень 2 — клетка только у скрытия с `cchar`); результат `nvim_win_call` — первое значение
 ---в скобках (0.12.7 и 0.13.0 различаются числом значений).
 ---`get_captures_at_pos` не берём (устарела в 0.13).
@@ -166,6 +187,9 @@ function M.new()
         col,
         end_col
       )
+    end,
+    hides = function(win, row)
+      return vim.wo[win].conceallevel >= 2 and H.conceals(win, row)
     end,
     icon_cells = function(icon)
       return vim.fn.strdisplaywidth(icon)

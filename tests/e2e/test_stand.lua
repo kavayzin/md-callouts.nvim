@@ -7,9 +7,9 @@
 --     сам выключает свой интерфейс, когда в runtimepath есть render-markdown), gitsigns (знаки и
 --     виртуальный текст автора строки в конце строки; файл — в настоящем git-репозитории);
 --   - его настройка из 11 видов, иконки шириной 1 (Nerd Font, частная область Unicode).
--- Прогон дважды: контроль без нашего плагина и с ним. С ним: у каждой выноски иконка, после неё
--- ровно одна клетка пробела и текст на тех же ячейках, что в контроле (баг друга: два пробела у `!!`,
--- `->` и `\+`); строки, которые не выноски, и чужие метки (все namespace, и безымянные), опции окна
+-- Прогон дважды: контроль без нашего плагина и с ним. С ним: у каждой выноски маркер, одна клетка,
+-- иконка, одна клетка, текст (решение владельца 18.12.2026: столбец иконок и столбец текста — один у всех
+-- символов; баг друга: два пробела у `!!`, `->` и `\+`); текст и всё правее — как в контроле; строки, которые не выноски, и чужие метки (все namespace, и безымянные), опции окна
 -- и подсветка соседей — как в контроле.
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
@@ -52,7 +52,7 @@ local LINES = {
 }
 
 local BOOT = [[
-  local root, ours, kinds, lines = vim.fn.getcwd(), ...
+  local root, ours, kinds, lines, level = vim.fn.getcwd(), ...
   -- репозиторий git с файлом заметки: gitsigns рисует только по файлам в репозитории
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
@@ -76,7 +76,7 @@ local BOOT = [[
     '((backslash_escape) @conceal (#offset! @conceal 0 0 0 -1) (#set! conceal ""))',
   }, q .. "/queries/markdown_inline/highlights.scm")
   vim.opt.rtp:append(q)
-  vim.o.conceallevel, vim.o.concealcursor = 3, ""
+  vim.o.conceallevel, vim.o.concealcursor = level, ""
   for _, name in ipairs({ "render-markdown", "obsidian", "gitsigns" }) do
     vim.opt.rtp:prepend(root .. "/.deps/" .. name .. ".nvim")
     vim.cmd("runtime! plugin/" .. name .. ".lua")
@@ -97,7 +97,7 @@ local BOOT = [[
   vim.cmd("edit " .. vim.fn.fnameescape(path))
   vim.treesitter.get_parser(0):parse(true)
   vim.api.nvim_win_set_cursor(0, { #lines, 0 })
-  vim.wo.conceallevel, vim.wo.concealcursor = 3, ""
+  vim.wo.conceallevel, vim.wo.concealcursor = level, ""
 ]]
 
 -- Снимок: экран, чужие метки (все namespace, кроме нашего, и безымянные), опции окна и буфера.
@@ -163,6 +163,7 @@ local function run(ours)
     vim.tbl_map(function(l)
       return l[1]
     end, LINES),
+    3,
   })
   return settled()
 end
@@ -190,7 +191,16 @@ local function find(row, text, from)
   end
 end
 
-T["стенд друга: иконка, одна клетка и текст на месте; флажки и не выноски — как без нас; соседи целы"] = function()
+-- Первая непустая ячейка экранной строки — маркер.
+local function marker_of(row)
+  local m = 1
+  while vim.trim(row[m]) == "" do
+    m = m + 1
+  end
+  return m
+end
+
+T["стенд друга: маркер, клетка, иконка, клетка, текст; флажки и не выноски — как без нас; соседи целы"] = function()
   local control = run(false)
   -- предпосылки: соседи рисуют, косая скрыта, опции друга
   eq({ rm = control.count.rm > 0, gs = control.count.gs > 0 }, { rm = true, gs = true })
@@ -212,30 +222,19 @@ T["стенд друга: иконка, одна клетка и текст на
       end
       local t = find(row_c, l[3], 1)
       eq({ at = what, text_found = t ~= nil }, { at = what, text_found = true })
-      local icon = KINDS[l[2]].icon
-      -- ровно одна клетка пробела после иконки, текст и всё правее — как в контроле
-      eq(
-        { at = what, icon = row_g[t - 2], space = row_g[t - 1] },
-        { at = what, icon = icon, space = " " }
-      )
-      eq(
-        { at = what, rest = table.concat(row_g, "", t) },
-        { at = what, rest = table.concat(row_c, "", t) }
-      )
-      -- левее иконки: маркер соседа (`●`, первая непустая ячейка контроля) и всё левее — как в
-      -- контроле; от маркера до иконки — только пробелы (находка Э-2: «пробелы или прежние»
-      -- пропускало остаток записи вроде `- <-✓ three`)
-      local m = 1
-      while vim.trim(row_c[m]) == "" do
-        m = m + 1
-      end
+      -- маркер соседа (`●`, первая непустая ячейка контроля) и всё левее — как в контроле
+      local m = marker_of(row_c)
       eq(
         { at = what, marker = table.concat(row_g, "", 1, m) },
         { at = what, marker = table.concat(row_c, "", 1, m) }
       )
-      for c = m + 1, t - 3 do
-        eq({ at = what, col = c, cell = row_g[c] }, { at = what, col = c, cell = " " })
-      end
+      -- клетка, иконка, клетка; текст и всё правее — как в контроле, сдвинуто влево на остаток записи
+      local shift = t - (m + 4)
+      eq({ at = what, shift = shift }, { at = what, shift = #l[2] - 1 })
+      eq({ at = what, rest = table.concat(row_g, "", m + 1) }, {
+        at = what,
+        rest = " " .. KINDS[l[2]].icon .. " " .. table.concat(row_c, "", t) .. (" "):rep(shift),
+      })
     else
       eq(
         { line = l[1], screen = table.concat(row_g) },
@@ -245,11 +244,51 @@ T["стенд друга: иконка, одна клетка и текст на
   end
 end
 
+-- Картинка-эталон владельца (18.12.2026): его документ и настройка, conceallevel 2, render-markdown, курсор на
+-- пустой строке. У всех строк — маркер, клетка, иконка, клетка, текст: столбец иконок один и столбец текста
+-- один. В режиме вставки — исходные записи (косая скрыта окном).
+T["эталон владельца: !!, \\+, \\-, -> — иконки в одном столбце и текст в одном столбце; во вставке — записи"] = function()
+  child.boot(12, 60)
+  child.lua(BOOT, {
+    true,
+    KINDS,
+    { "", "- !! one", "- \\+ two", "- \\- three", "- -> four" },
+    2,
+  })
+  child.api.nvim_win_set_cursor(0, { 1, 0 })
+  -- строки выносок: ячейка маркера и всё после него
+  local function rows()
+    local snap = settled()
+    local out = {}
+    for i = 2, 5 do
+      local row = snap.text[snap.rows[i]]
+      local m = marker_of(row)
+      out[#out + 1] = { m, (table.concat(row, "", m + 1):gsub("%s+$", "")) }
+    end
+    return out, snap
+  end
+  local got, snap = rows()
+  eq({ render_markdown = snap.count.rm > 0 }, { render_markdown = true })
+  local m = got[1][1]
+  eq(got, {
+    { m, " " .. KINDS["!!"].icon .. " one" },
+    { m, " " .. KINDS["+"].icon .. " two" },
+    { m, " " .. KINDS["-"].icon .. " three" },
+    { m, " " .. KINDS["->"].icon .. " four" },
+  })
+  child.type_keys("i")
+  got = rows()
+  eq(got, { { m, " !! one" }, { m, " + two" }, { m, " - three" }, { m, " -> four" } })
+  eq(child.wo.conceallevel, 2)
+  child.type_keys("<Esc>")
+end
+
 -- Находки Э-1 и Э-7: атрибуты ячеек сверяются в одном процессе (id screenattr разных процессов не
 -- сравнимы): стенд друга без нас — контроль, затем setup в том же процессе (ленивая загрузка: буфер
 -- открыт, К1 раскрашивает его к возврату). Цвета видов друга — каждый свой (как у его темы).
 -- Иконка — ячейка виртуального текста с группой своего вида; строки, которые не выноски, — те же
--- атрибуты, что в контроле; в строке выноски маркер соседа (`●`) и всё правее текста — тоже;
+-- атрибуты, что в контроле; в строке выноски маркер соседа (`●`) и всё правее текста (сдвинутое влево на
+-- остаток записи) — тоже;
 -- чужие группы подсветки — те же.
 local ATTRS = [[
   local kinds = ...
@@ -299,6 +338,7 @@ T["стенд друга в одном процессе: иконка — цве
     vim.tbl_map(function(l)
       return l[1]
     end, LINES),
+    3,
   })
   child.lua(
     [[
@@ -325,18 +365,17 @@ T["стенд друга в одном процессе: иконка — цве
       local row_c = control.text[r]
       local t = find(row_c, l[3], 1)
       local what = { line = l[1], got = table.concat(got.text[r]) }
-      eq({ at = what, icon = got.text[r][t - 2] }, { at = what, icon = KINDS[l[2]].icon })
-      eq({ at = what, icon_attr = ag[t - 2] }, { at = what, icon_attr = got.ref[l[2]] })
+      local m = marker_of(row_c)
+      eq({ at = what, icon = got.text[r][m + 2] }, { at = what, icon = KINDS[l[2]].icon })
+      eq({ at = what, icon_attr = ag[m + 2] }, { at = what, icon_attr = got.ref[l[2]] })
       -- маркер соседа и всё правее текста выноски — атрибуты контроля
       local stop = t + vim.fn.strdisplaywidth(l[3])
-      local m = 1
-      while vim.trim(row_c[m]) == "" do
-        m = m + 1
-      end
-      eq(
-        { at = what, marker = vim.list_slice(ag, 1, m), rest = vim.list_slice(ag, stop) },
-        { at = what, marker = vim.list_slice(ac, 1, m), rest = vim.list_slice(ac, stop) }
-      )
+      local shift = #l[2] - 1
+      eq({
+        at = what,
+        marker = vim.list_slice(ag, 1, m),
+        rest = vim.list_slice(ag, stop - shift, #ag - shift),
+      }, { at = what, marker = vim.list_slice(ac, 1, m), rest = vim.list_slice(ac, stop) })
     else
       eq({ line = l[1], attr = ag }, { line = l[1], attr = ac })
     end

@@ -25,7 +25,8 @@ function H.win_col(win, row, col)
 end
 
 ---Адаптер: ephemeral `nvim_buf_set_extmark` с `virt_text_pos = "overlay"`, `hl_mode = "replace"`,
----в кадре decoration provider. Договор холста (П-8): метка ставится по байту покрытия
+---в кадре decoration provider; у покрытия без текста — с `conceal = ""` на его байтах (`conceallevel` окна не
+---трогает). Договор холста (П-8): метка ставится по байту покрытия
 ---(`col`); `virt_text_win_col` (столбец окна) — только когда покрытие начинается с таба, для скрытых знаков он
 ---уводит иконку на клетку (0.13.0); результат `nvim_win_call` берётся первым значением в скобках (0.12.7 —
 ---одно значение, 0.13.0 — несколько).
@@ -34,6 +35,11 @@ end
 function M.new()
   return {
     cover = function(win, buf, row, cover, group)
+      if cover.text == nil then
+        local hidden = { end_col = cover.end_col, conceal = "", ephemeral = true }
+        vim.api.nvim_buf_set_extmark(buf, namespace.id(), row, cover.col, hidden)
+        return
+      end
       local opts = {
         virt_text = { { cover.text, group } },
         virt_text_pos = "overlay",

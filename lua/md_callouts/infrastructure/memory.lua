@@ -61,9 +61,10 @@ end
 ---Двойник порта окна: ширины из таблицы теста.
 ---@param widths table<string, integer>  ключ «строка:байт» → ширина; нет ключа — 1
 ---@param icon_cells integer
+---@param hides boolean  скрывает ли окно знаки без следа
 ---@return md_callouts.ViewPort twin
 ---@hsl command
-function M.view(widths, icon_cells)
+function M.view(widths, icon_cells, hides)
   local twin = {}
   function twin.cells(_, row, col, end_col)
     local total = 0
@@ -71,6 +72,9 @@ function M.view(widths, icon_cells)
       total = total + (widths[row .. ":" .. byte] or 1)
     end
     return total
+  end
+  function twin.hides()
+    return hides
   end
   function twin.icon_cells()
     return icon_cells

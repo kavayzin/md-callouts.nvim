@@ -32,7 +32,7 @@ local function draw(p, win, widths, icon_cells, row)
     buffer = p.buffer,
     marks = p.marks,
     canvas = p.canvas,
-    view = memory.view(widths, icon_cells),
+    view = memory.view(widths, icon_cells, win == WIN_HIDDEN),
   }
   require("md_callouts.application.draw_line").run(ports, doubles.kinds(KINDS), win, BUF, row)
 end
@@ -49,12 +49,14 @@ T["два окна одного буфера рисуют каждое по св
   eq({ env.calls.icon[1].icon_cells, env.calls.icon[2].icon_cells }, { 1, 2 })
 end
 
-T["слоты раскладки: сначала зазор, затем знаки записи, число после иконки — Painting.after"] = function()
+T["слоты раскладки: сначала зазор, затем знаки записи; скрыть ли остаток — ответ окна"] = function()
   local p = setup({ "- + text" })
   draw(p, WIN_HIDDEN, {}, 1, 0)
   local call = env.calls.icon[1]
   eq(call.slots, { { col = 1, end_col = 2, cells = 1 }, { col = 2, end_col = 3, cells = 1 } })
-  eq({ call.icon, call.after }, { "P", 1 })
+  eq({ call.icon, call.hides }, { "P", true })
+  draw(p, WIN_CURSOR, {}, 1, 0)
+  eq(env.calls.icon[2].hides, false)
 end
 
 T["строка без якоря и якорь, чей символ уже не вид набора, не рисуются"] = function()

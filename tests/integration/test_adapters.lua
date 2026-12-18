@@ -164,6 +164,64 @@ T["окно: таб считается по столбцу, широкая ик�
   eq(res, { 3, 1, 2 })
 end
 
+T["окно: hides — скрытие без следа: conceallevel 2 и 3, строка курсора и выделение — по concealcursor, 1 — нет"] = function()
+  lines({ "- -> a", "- -> b", "x" })
+  local res = child.lua([[
+    local view = require("md_callouts.infrastructure.view").new()
+    local win = vim.api.nvim_get_current_win()
+    local out = {}
+    vim.api.nvim_win_set_cursor(win, { 3, 0 })
+    for level = 0, 3 do
+      vim.wo.conceallevel = level
+      out[#out + 1] = view.hides(win, 0)
+    end
+    vim.api.nvim_win_set_cursor(win, { 1, 0 })
+    out.cursor = { view.hides(win, 0), view.hides(win, 1) }
+    vim.wo.concealcursor = "n"
+    out.cursor_n = view.hides(win, 0)
+    vim.cmd("normal! Vj")
+    out.visual = { view.hides(win, 0), view.hides(win, 1), view.hides(win, 2) }
+    vim.wo.concealcursor = "nv"
+    out.visual_v = { view.hides(win, 0), view.hides(win, 1) }
+    return { levels = { out[1], out[2], out[3], out[4] }, cursor = out.cursor, cursor_n = out.cursor_n,
+      visual = out.visual, visual_v = out.visual_v }
+  ]])
+  eq(res, {
+    levels = { false, false, true, true },
+    cursor = { false, true },
+    cursor_n = true,
+    visual = { false, false, true },
+    visual_v = { true, true },
+  })
+end
+
+T["холст: покрытие без текста скрывает свои байты при conceallevel 2; ширины окна этим не меняются"] = function()
+  lines({ "- <-> a", "x" })
+  local res = child.lua([[
+    local canvas = require("md_callouts.infrastructure.canvas").new()
+    local view = require("md_callouts.infrastructure.view").new()
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    local cells = {}
+    require("md_callouts.infrastructure.provider").start(function(win, buf, row)
+      if row == 0 then
+        canvas.cover(win, buf, row, { col = 2, end_col = 3, text = "B" }, "MdCalloutBang")
+        canvas.cover(win, buf, row, { col = 3, end_col = 5 }, "MdCalloutBang")
+        cells[#cells + 1] = view.cells(win, row, 2, 5)
+      end
+    end)
+    local out = {}
+    for _, level in ipairs({ 0, 2, 3 }) do
+      vim.wo.conceallevel = level
+      vim.cmd("redraw!")
+      local t = {}
+      for c = 1, 10 do t[c] = vim.fn.screenstring(1, c) end
+      out[#out + 1] = table.concat(t)
+    end
+    return { out, cells[#cells], vim.wo.conceallevel }
+  ]])
+  eq(res, { { "- B-> a   ", "- B a     ", "- B a     " }, 3, 3 })
+end
+
 T["холст: покрытие рисуется поверх ячеек в группе, таб — по столбцу окна, текст не сдвинут"] = function()
   lines({ "- ! text", "-\t! text" })
   child.lua([[
@@ -172,10 +230,10 @@ T["холст: покрытие рисуется поверх ячеек в гр
     local canvas = require("md_callouts.infrastructure.canvas").new()
     require("md_callouts.infrastructure.provider").start(function(win, buf, row)
       if row == 0 then
-        canvas.cover(win, buf, row, { col = 1, end_col = 3, text = " B", is_icon = true }, "MdCalloutBang")
+        canvas.cover(win, buf, row, { col = 1, end_col = 3, text = " B" }, "MdCalloutBang")
       else
-        canvas.cover(win, buf, row, { col = 1, end_col = 2, text = "  ", is_icon = false }, "MdCalloutBang")
-        canvas.cover(win, buf, row, { col = 2, end_col = 3, text = "B", is_icon = true }, "MdCalloutBang")
+        canvas.cover(win, buf, row, { col = 1, end_col = 2, text = "  " }, "MdCalloutBang")
+        canvas.cover(win, buf, row, { col = 2, end_col = 3, text = "B" }, "MdCalloutBang")
       end
     end)
     vim.cmd("redraw!")
