@@ -417,14 +417,69 @@ function M.timers()
   return n + #vim.fn.timer_info()
 end
 
--- Текст окна win на экране: строки ячеек (redraw! перед снимком, полный разбор tree-sitter).
+-- Барьер снимка экрана: tree-sitter буфера — как у только что открытого документа (так его видит процесс
+-- раскраски с нуля). Разбор с нуля, а не инкрементальный: у 0.12.7 инкрементальный разбор markdown_inline
+-- расходится с разбором с нуля (закон test_reveal_law, зерно 4000059: лишний backslash_escape). Новый
+-- подсветчик: его кэш скрытия переживает правку — 0.13.0 после правки LSP помнит строку без скрытия
+-- (Э3, зерно 4000077), 0.12.7 после undo держит метку conceal_lines на чужой строке (Э3, зерно 4000004).
+-- Без плагина эти экраны расходятся так же — это Neovim. Состояние плагина барьер не трогает.
+-- stop — без автокоманд: иначе он отдаёт буфер синтаксису (FileType группы syntaxset, ~9 мс на снимок),
+-- а start тут же забирает обратно.
+local function reparse(buf)
+  local ok, parser = pcall(vim.treesitter.get_parser, buf)
+  if not (ok and parser) then
+    return
+  end
+  local highlighted = vim.treesitter.highlighter.active[buf] ~= nil
+  if highlighted then
+    vim.cmd("noautocmd lua vim.treesitter.stop(" .. buf .. ")")
+  end
+  parser:invalidate(true)
+  parser:parse(true)
+  if highlighted then
+    vim.treesitter.start(buf)
+  end
+end
+
+-- Деревья tree-sitter разбора строкой: язык, узлы с местами; порядок деревьев постоянный.
+local function trees(parser)
+  local out = {}
+  local function node_text(node)
+    local parts = { ("(%s %d:%d-%d:%d"):format(node:type(), node:range()) }
+    for child in node:iter_children() do
+      parts[#parts + 1] = node_text(child)
+    end
+    return table.concat(parts, " ") .. ")"
+  end
+  parser:for_each_tree(function(tree, language_tree)
+    out[#out + 1] = language_tree:lang() .. " " .. node_text(tree:root())
+  end)
+  table.sort(out)
+  return table.concat(out, "\n")
+end
+
+-- Барьер закона экрана без лишней перерисовки: разбор буфера разошёлся с разбором того же текста
+-- с нуля — reparse и redraw!; не разошёлся — экран не трогается (принудительная перерисовка спрятала
+-- бы перерисовку, которую обязан заказать сам плагин).
+function M.reparse_diverged(buf)
+  local ok, parser = pcall(vim.treesitter.get_parser, buf)
+  if not (ok and parser) then
+    return
+  end
+  parser:parse(true)
+  local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") .. "\n"
+  local fresh = vim.treesitter.get_string_parser(text, parser:lang())
+  fresh:parse(true)
+  if trees(parser) ~= trees(fresh) then
+    reparse(buf)
+    vim.cmd("redraw!")
+  end
+end
+
+-- Текст окна win на экране: строки ячеек (барьер reparse и redraw! перед снимком).
 function M.window_text(win)
   local api = vim.api
-  local buf = api.nvim_win_get_buf(win)
-  local ok, parser = pcall(vim.treesitter.get_parser, buf)
-  if ok and parser then
-    parser:parse(true)
-  end
+  reparse(api.nvim_win_get_buf(win))
   vim.cmd("redraw!")
   local pos = api.nvim_win_get_position(win)
   local out = {}

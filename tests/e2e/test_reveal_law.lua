@@ -64,7 +64,10 @@ local ENTER = { "i", "a", "A", "I", "R", "o" }
 local INSERT = { "!", " ", "x", "\\", "й", "<BS>", "<Left>", "<Right>", "<Up>", "<Down>" }
 local LEAVE = { "<Esc>", "<C-c>" }
 
+-- Перед снимком — барьер probe.reparse_diverged: разбор tree-sitter, разошедшийся с разбором с нуля (Neovim),
+-- заменяется разбором с нуля; иначе экран берётся как есть.
 local GRAB = [[
+  require("exam.probe").reparse_diverged(vim.api.nvim_get_current_buf())
   local text, attr, ids = {}, {}, {}
   for r = 1, vim.o.lines - 1 do
     local t, a = {}, {}
