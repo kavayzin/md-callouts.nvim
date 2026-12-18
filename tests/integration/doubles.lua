@@ -71,16 +71,16 @@ function M.install(kinds)
       if not word then
         return nil
       end
-      local units = {}
+      local chars = {}
       for i = 0, #word - 1 do
-        units[#units + 1] = { col = col + i, end_col = col + i + 1 }
+        chars[#chars + 1] = { col = col + i, end_col = col + i + 1 }
       end
       return {
         text = word,
         col = col,
         end_col = col + #word,
-        units = function()
-          return units
+        chars = function()
+          return chars
         end,
       }
     end,
@@ -90,9 +90,9 @@ function M.install(kinds)
       calls.gap[#calls.gap + 1] = { line = line, col = col }
       return { col = col - 1, end_col = col }
     end,
-    icon = function(slots, icon, icon_cells, after)
+    icon = function(slots, icon, icon_cells, hides)
       calls.icon[#calls.icon + 1] =
-        { slots = slots, icon = icon, icon_cells = icon_cells, after = after }
+        { slots = slots, icon = icon, icon_cells = icon_cells, hides = hides }
       local cells = 0
       for _, slot in ipairs(slots) do
         cells = cells + slot.cells
@@ -102,7 +102,6 @@ function M.install(kinds)
           col = slots[1].col,
           end_col = slots[#slots].end_col,
           text = icon .. cells,
-          is_icon = true,
         },
       }
     end,

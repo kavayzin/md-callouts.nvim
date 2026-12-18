@@ -50,7 +50,10 @@ function M.marks()
   end
   function twin.anchors(buf, row)
     local mark = stored[buf] and stored[buf][row]
-    return mark and mark.anchor and { vim.deepcopy(mark.anchor) } or {}
+    return mark
+        and mark.anchor
+        and { { col = mark.anchor.col, end_col = mark.anchor.end_col, marker = mark.color.col } }
+      or {}
   end
   function twin.dump(buf)
     return vim.deepcopy(stored[buf] or {})
@@ -61,9 +64,10 @@ end
 ---Двойник порта окна: ширины из таблицы теста.
 ---@param widths table<string, integer>  ключ «строка:байт» → ширина; нет ключа — 1
 ---@param icon_cells integer
+---@param hides boolean  скрывает ли окно знаки без следа
 ---@return md_callouts.ViewPort twin
 ---@hsl command
-function M.view(widths, icon_cells)
+function M.view(widths, icon_cells, hides)
   local twin = {}
   function twin.cells(_, row, col, end_col)
     local total = 0
@@ -72,17 +76,23 @@ function M.view(widths, icon_cells)
     end
     return total
   end
+  function twin.hides()
+    return hides
+  end
   function twin.icon_cells()
     return icon_cells
   end
   return twin
 end
 
----Двойник порта холста: запоминает покрытия в порядке рисования.
+---Двойник порта холста: запоминает отрезки цвета и покрытия в порядке рисования.
 ---@return md_callouts.CanvasPort twin
 ---@hsl command
 function M.canvas()
-  local twin = { drawn = {} }
+  local twin = { drawn = {}, colored = {} }
+  function twin.color(_, row, col, end_col, group)
+    twin.colored[#twin.colored + 1] = { row = row, col = col, end_col = end_col, group = group }
+  end
   function twin.cover(win, buf, row, cover, group)
     twin.drawn[#twin.drawn + 1] = { win = win, buf = buf, row = row, cover = cover, group = group }
   end
