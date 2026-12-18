@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# Закреплённые инструменты проверки — в .deps/ (Linux x86_64): Neovim, mini.test, StyLua, selene.
+# Закреплённые инструменты проверки — в .deps/ (Linux x86_64): Neovim, mini.test, StyLua, selene;
+# для экзамена #2 — корпус и эталон CommonMark, соседние плагины markdown (данные и Lua, не бинарники).
 # Версии и sha256 живут только здесь; CI, облако и сервер ставят их этой же командой.
 # Готовые сборки, компилятор не нужен. Повторный запуск ничего не качает.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 NVIM=v0.13.0
+NVIM_FRIEND=v0.12.7   # Neovim друга (#2, 7809631788): e2e-экзамен идёт и на нём, API только из 0.13 — дефект
 MINI_TEST=v0.18.0
 STYLUA=v2.7.0
 SELENE=0.33.0
+CM_SPEC=0.31.2         # спецификация CommonMark: spec.txt — корпус Э1
+COMMONMARK_JS=0.31.2   # эталон Э1/Э2: commonmark.js автора спецификации (dist — только в npm-пакете)
+RENDER_MARKDOWN=v8.15.0
+MARKVIEW=v29.0.0
+OBSIDIAN=v3.16.10      # третий сосед Э5 и стенд друга (интерфейс obsidian.nvim)
+GITSIGNS=v2.1.0        # стенд друга: знаки и виртуальный текст в конце строки
 
 D=.deps
 mkdir -p "$D/dl" "$D/bin"
@@ -18,11 +26,36 @@ fetch() {
   local out="$D/dl/$1"
   if echo "$3  $out" | sha256sum -c --status 2>/dev/null; then return; fi
   curl -fsSL --retry 3 -o "$out.part" "$2"
-  if ! echo "$3  $out.part" | sha256sum -c --status; then
-    echo "bin/deps: sha256 не сошлась: $2" >&2
+  verify "$1" "$3" "$2"
+}
+
+# verify <файл> <sha256> <откуда> — сверить .part с закреплённой суммой и положить на место.
+verify() {
+  local out="$D/dl/$1"
+  if ! echo "$2  $out.part" | sha256sum -c --status; then
+    echo "bin/deps: sha256 не сошлась: $3" >&2
     exit 1
   fi
   mv "$out.part" "$out"
+}
+
+# fetch_tag <файл> <владелец/репозиторий> <тег> <префикс> <sha256> — архив тега GitHub.
+# Запасной путь, если архив отказан (облачный прокси отдаёт 403 на /archive/refs/tags): тот же архив
+# собирается из git — git archive с префиксом GitHub и gzip -n дают побайтно тот же файл; сумма та же.
+fetch_tag() {
+  local out="$D/dl/$1"
+  if echo "$5  $out" | sha256sum -c --status 2>/dev/null; then return; fi
+  if curl -fsSL --retry 3 -o "$out.part" "https://github.com/$2/archive/refs/tags/$3.tar.gz"; then
+    verify "$1" "$5" "github.com/$2 $3 (архив)"
+    return
+  fi
+  echo "bin/deps: архив $2 $3 отказан — собираю из git" >&2
+  local tmp
+  tmp=$(mktemp -d "$D/tmp.XXXXXX")
+  git -c advice.detachedHead=false clone -q --depth 1 --branch "$3" "https://github.com/$2.git" "$tmp/repo"
+  git -C "$tmp/repo" archive --format=tar --prefix="$4/" "$3" | gzip -n >"$out.part"
+  rm -rf "$tmp"
+  verify "$1" "$5" "github.com/$2 $3 (git archive)"
 }
 
 # unpack <каталог> <команда распаковки в $tmp> — распаковать один раз, целиком или никак.
@@ -40,8 +73,13 @@ fetch "nvim-$NVIM.tar.gz" \
 unpack "nvim-$NVIM" "tar xzf ../dl/nvim-$NVIM.tar.gz --strip-components=1"
 ln -sfn "../nvim-$NVIM/bin/nvim" "$D/bin/nvim"
 
-fetch "mini.test-$MINI_TEST.tar.gz" \
-  "https://github.com/nvim-mini/mini.test/archive/refs/tags/$MINI_TEST.tar.gz" \
+fetch "nvim-$NVIM_FRIEND.tar.gz" \
+  "https://github.com/neovim/neovim/releases/download/$NVIM_FRIEND/nvim-linux-x86_64.tar.gz" \
+  bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
+unpack "nvim-$NVIM_FRIEND" "tar xzf ../dl/nvim-$NVIM_FRIEND.tar.gz --strip-components=1"
+ln -sfn "../nvim-$NVIM_FRIEND/bin/nvim" "$D/bin/nvim-friend"
+
+fetch_tag "mini.test-$MINI_TEST.tar.gz" nvim-mini/mini.test "$MINI_TEST" "mini.test-${MINI_TEST#v}" \
   67557aee7860bd6978db8e38ce77d2edad0f3d1001e9cda3a19f46bf8a72d74c
 unpack "mini.test-$MINI_TEST" "tar xzf ../dl/mini.test-$MINI_TEST.tar.gz --strip-components=1"
 ln -sfn "mini.test-$MINI_TEST" "$D/mini.test"
@@ -57,3 +95,38 @@ fetch "selene-$SELENE.zip" \
   713a9c35758e51ca008a00f6fdc2bdfe36504a04212f06e63013fa5a6fe41168
 unpack "selene-$SELENE" "unzip -q ../dl/selene-$SELENE.zip && chmod +x selene"
 ln -sfn "../selene-$SELENE/selene" "$D/bin/selene"
+
+# Экзамен #2. Корпус Э1 — spec.txt; эталон Э1/Э2 — dist/commonmark.js (запускает node, см. bin/exam);
+# соседи Э5 — настоящие плагины markdown, грузятся в дочерний Neovim тестов.
+fetch_tag "commonmark-spec-$CM_SPEC.tar.gz" commonmark/commonmark-spec "$CM_SPEC" "commonmark-spec-$CM_SPEC" \
+  33b3b9d141e25f294d23b3962d310880a74a6b3aad3d61895e65bb2390d799d0
+unpack "commonmark-spec-$CM_SPEC" "tar xzf ../dl/commonmark-spec-$CM_SPEC.tar.gz --strip-components=1"
+ln -sfn "commonmark-spec-$CM_SPEC" "$D/commonmark-spec"
+
+fetch "commonmark.js-$COMMONMARK_JS.tgz" \
+  "https://registry.npmjs.org/commonmark/-/commonmark-$COMMONMARK_JS.tgz" \
+  da3b40eb5a06824b4618ed5a2964bec3f4e6a95fd3dd904715f9293c777828f1
+unpack "commonmark.js-$COMMONMARK_JS" "tar xzf ../dl/commonmark.js-$COMMONMARK_JS.tgz --strip-components=1"
+ln -sfn "commonmark.js-$COMMONMARK_JS" "$D/commonmark.js"
+
+fetch_tag "render-markdown.nvim-$RENDER_MARKDOWN.tar.gz" MeanderingProgrammer/render-markdown.nvim \
+  "$RENDER_MARKDOWN" "render-markdown.nvim-${RENDER_MARKDOWN#v}" \
+  b842e64a070958c63108a736e729e4b2884eaee839cdece481892fd94e9b2727
+unpack "render-markdown.nvim-$RENDER_MARKDOWN" \
+  "tar xzf ../dl/render-markdown.nvim-$RENDER_MARKDOWN.tar.gz --strip-components=1"
+ln -sfn "render-markdown.nvim-$RENDER_MARKDOWN" "$D/render-markdown.nvim"
+
+fetch_tag "markview.nvim-$MARKVIEW.tar.gz" OXY2DEV/markview.nvim "$MARKVIEW" "markview.nvim-${MARKVIEW#v}" \
+  7eb8298c758bfe5a3af30e53971e1be6a3d9fd661429d1ccc2a293ba78057a6a
+unpack "markview.nvim-$MARKVIEW" "tar xzf ../dl/markview.nvim-$MARKVIEW.tar.gz --strip-components=1"
+ln -sfn "markview.nvim-$MARKVIEW" "$D/markview.nvim"
+
+fetch_tag "obsidian.nvim-$OBSIDIAN.tar.gz" obsidian-nvim/obsidian.nvim "$OBSIDIAN" "obsidian.nvim-${OBSIDIAN#v}" \
+  d3e08cfef24584f1a8e5204f06150898976aaaa93b102f8b24f288f18c5f5189
+unpack "obsidian.nvim-$OBSIDIAN" "tar xzf ../dl/obsidian.nvim-$OBSIDIAN.tar.gz --strip-components=1"
+ln -sfn "obsidian.nvim-$OBSIDIAN" "$D/obsidian.nvim"
+
+fetch_tag "gitsigns.nvim-$GITSIGNS.tar.gz" lewis6991/gitsigns.nvim "$GITSIGNS" "gitsigns.nvim-${GITSIGNS#v}" \
+  5f6cb1462cc56aab65f54cbfdcadfe6293ef12762bef38f5896f32038f6ae018
+unpack "gitsigns.nvim-$GITSIGNS" "tar xzf ../dl/gitsigns.nvim-$GITSIGNS.tar.gz --strip-components=1"
+ln -sfn "gitsigns.nvim-$GITSIGNS" "$D/gitsigns.nvim"

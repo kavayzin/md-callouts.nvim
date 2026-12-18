@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Полный экзамен #2: Э1–Э6 и Э8 на полных объёмах, эталон запускается на ходу; Э7 — отдельной частью.
+# Быстрый срез тех же тестов идёт в bin/check. Один прогон за раз: сервер слабый.
+# Полный экзамен идёт дважды: под Neovim 0.13.0 и под 0.12.7 друга (bin/deps).
+#   bin/exam                  полный экзамен
+#   bin/exam <часть>          одна часть на обеих версиях: setup grammar corpus fuzz laws edits screen
+#                             stand neighbours load live
+#   bin/exam fuzz|edits <зерно>  повторить одно зерно (повтор, не экзамен: имя кейса это говорит)
+#   bin/exam mutants [N [зерно]]  Э7: N мутантов (без N — все) по зерну выборки; каждый обязан уронить
+#                             быстрый срез
+#   bin/exam mutants list     Э7: перечислить мутантов (ключи — для tests/exam/mutants_equivalent.txt)
+#   bin/exam fixtures         пересобрать фикстуры эталоном (после правки генератора или корпуса)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bin/deps
+export PATH="$PWD/.deps/bin:$PATH"
+# Зерно, оставленное в оболочке, не сжимает экзамен молча (находка Н8): его задаёт только аргумент.
+unset MD_CALLOUTS_SEED
+
+# Эталон Э1/Э2 — commonmark.js из bin/deps под node. node в bin/deps пока не закреплён (см. сдачу
+# research #2): берётся из PATH, версия проверяется.
+if ! node -e 'process.exit(+process.versions.node.split(".")[0] >= 18 ? 0 : 1)' 2>/dev/null; then
+  echo "bin/exam: эталону нужен node >= 18 в PATH" >&2
+  exit 2
+fi
+
+tests() {
+  local rc=0
+  for bin in nvim nvim-friend; do
+    echo "bin/exam: $($bin --version | head -1)"
+    timeout 7200 "$bin" --headless --noplugin -i NONE -u tests/init.lua \
+      -c "lua MiniTest.run({ collect = { find_files = function() return { $1 } end } })" || rc=1
+  done
+  return $rc
+}
+
+file_of() {
+  case "$1" in
+    setup) echo tests/e2e/test_setup.lua ;;
+    grammar) echo tests/e2e/test_callout_grammar.lua ;;
+    corpus) echo tests/e2e/test_spec_corpus.lua ;;
+    fuzz) echo tests/e2e/test_fuzz.lua ;;
+    laws) echo tests/e2e/test_laws.lua ;;
+    edits) echo tests/e2e/test_edits.lua ;;
+    screen) echo tests/e2e/test_screen.lua ;;
+    stand) echo tests/e2e/test_stand.lua ;;
+    neighbours) echo tests/e2e/test_neighbours.lua ;;
+    load) echo tests/e2e/test_load.lua ;;
+    live) echo tests/e2e/test_live.lua ;;
+    *) return 1 ;;
+  esac
+}
+
+case "${1:-all}" in
+  fixtures)
+    nvim --headless --noplugin -i NONE -u tests/init.lua \
+      -c "lua require('exam.corpus').write_fixtures()" -c "qa!"
+    echo "bin/exam: фикстуры пересобраны — tests/fixtures/"
+    ;;
+  mutants)
+    MD_CALLOUTS_MUTANTS="${2:-all}" MD_CALLOUTS_MUTANTS_SEED="${3:-1}" \
+      nvim --headless --noplugin -i NONE -u NONE -l tests/exam/mutate.lua
+    ;;
+  all)
+    # Эталон честен: commonmark.js проходит все примеры спецификации.
+    MD_CALLOUTS_COMMONMARK=.deps/commonmark.js/dist/commonmark.js \
+      node tests/exam/oracle_spec.js .deps/commonmark-spec/spec.txt
+    export MD_CALLOUTS_EXAM=full
+    tests "$(find tests -name 'test_*.lua' | sort | sed "s/.*/'&',/" | tr -d '\n')"
+    ;;
+  *)
+    f=$(file_of "$1") || { echo "bin/exam: нет части «$1»" >&2; exit 2; }
+    export MD_CALLOUTS_EXAM=full
+    if [ -n "${2:-}" ]; then export MD_CALLOUTS_SEED="$2"; fi
+    tests "'$f'"
+    ;;
+esac
