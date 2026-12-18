@@ -1,5 +1,7 @@
 -- Пробел после иконки (#5). Закон экрана: между иконкой и текстом выноски ровно одна клетка, а с
 -- включённой настройкой — ровно две, и текст сдвинут вправо ровно на одну клетку. Буфер не меняется.
+-- При conceallevel 0 и 1 к ним прибавляется остаток записи символа (ячейки после первой) — столько же без
+-- настройки и с ней.
 -- Закон держится для символов длиной 1–3 и с экранированием, иконок шириной 1 и 2, рядом с
 -- render-markdown и markview, в узком окне с переносом, при движениях курсора и после цепочек правок.
 -- Замер — по ячейкам окна (tests/e2e/icon_space.lua): способ рисования тестам не виден.
@@ -249,7 +251,12 @@ local function random_doc(seed)
       for _ = 1, r.int(2) do
         local marker, gap = r.pick(MARKERS), (" "):rep(r.int(3))
         lines[#lines + 1] = marker .. gap .. word .. " " .. r.pick(TEXTS)
-        rows[#rows + 1] = { lnum = #lines, t = #marker + #gap + #word + 1, icon = icon }
+        rows[#rows + 1] = {
+          lnum = #lines,
+          t = #marker + #gap + #word + 1,
+          icon = icon,
+          icon_end = #marker + #gap + 1,
+        }
         lines[#lines + 1] = ""
       end
     end
@@ -299,6 +306,17 @@ local function law(seed)
           tostring(m.screen)
         )
       end
+      -- иконка кончается в первой ячейке записи символа
+      if m.icon_end ~= r.icon_end then
+        return ("строка %q, conceallevel=%d, настройка %s: иконка кончается в столбце %d, а не %d\n%s"):format(
+          d.lines[r.lnum],
+          d.conceal,
+          tostring(on),
+          m.icon_end,
+          r.icon_end,
+          m.screen
+        )
+      end
     end
     if res[true][i].row == res[false][i].row and res[true][i].col - res[false][i].col ~= 1 then
       return ("строка %q: с настройкой текст сдвинут на %d клеток, а не на 1"):format(
@@ -321,8 +339,8 @@ T["закон на случайных документах: ровно 1 и ро
 end
 
 -- Перенос строки в узком окне: весь текст пункта виден по своим клеткам, по порядку, ничего не съедено;
--- на строке экрана с иконкой между ней и текстом ровно 2 клетки. Ширины окна перебирают все положения
--- зазора относительно края.
+-- на строке экрана с иконкой между ней и текстом ровно 2 клетки (и остаток записи). Ширины окна перебирают
+-- все положения зазора относительно края.
 local LONG = "- !! alpha beta gamma delta epsilon zeta eta theta"
 local LONG_T = 5
 for _, case in ipairs({

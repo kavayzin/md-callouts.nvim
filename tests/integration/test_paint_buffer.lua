@@ -39,7 +39,7 @@ T["full красит выноски буфера и кладёт снимок в
   require("md_callouts.application.paint_buffer").full(p, KINDS, BUF)
   eq(rows(p.marks), { 0, 2 })
   eq(p.marks.dump(BUF)[2].group, "MdCalloutAsk")
-  eq(p.marks.anchors(BUF, 0), { { col = 2, end_col = 3 } })
+  eq(p.marks.anchors(BUF, 0), { { col = 2, end_col = 3, marker = 0 } })
   eq(p.store.get(BUF):line_count(), 3)
 end
 

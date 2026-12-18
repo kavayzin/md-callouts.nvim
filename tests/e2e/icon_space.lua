@@ -3,7 +3,9 @@
 --
 -- Клетки между иконкой и текстом считаются так: знак начала текста ищется по screenpos (curscol —
 -- клетка самого знака, а не виртуального текста перед ним), влево от него считаются пустые клетки,
--- первая непустая — иконка (правая половина широкой иконки читается screenstring как "").
+-- первая непустая — иконка (правая половина широкой иконки читается screenstring как ""). Остаток записи
+-- символа (ячейки после первой) при conceallevel 0 и 1 закрыт пробелами — он в счёт не идёт, при 2 и 3 его на
+-- экране нет (решение владельца 18.12.2026).
 local M = {}
 
 -- Настройка «пробел после иконки»: имя ключа setup — одно место; его назначит plan.
@@ -57,7 +59,14 @@ M.CHILD = [[
     end
     return best or hint
   end
-  -- Замер строки: клетки между иконкой и текстом, что стоит в клетке иконки, где текст.
+  -- Ячейки остатка записи символа, стоящей перед текстом с байта t: при conceallevel 0 и 1 — все после первой
+  -- (скрытая косая при 1 — тоже ячейка), при 2 и 3 остаток скрыт.
+  function S.rest(lnum, t)
+    local record = vim.fn.getline(lnum):sub(1, t):match("(%S+)%s+$")
+    return vim.wo.conceallevel >= 2 and 0 or vim.fn.strdisplaywidth(record) - 1
+  end
+  -- Замер строки: клетки между иконкой и текстом сверх остатка записи, что стоит в клетке иконки, где текст и где
+  -- иконка кончается.
   function S.measure(lnum, t)
     local p = vim.fn.screenpos(0, lnum, t + 1)
     local row = p.row
@@ -76,11 +85,18 @@ M.CHILD = [[
     while c >= 1 and cell(row, c) == " " do
       n, c = n + 1, c - 1
     end
-    local icon = cell(row, c)
+    local icon, icon_end = cell(row, c), c
     if icon == "" and c > 1 then
       icon = cell(row, c - 1)
     end
-    return { gap = n, icon = icon, row = row, col = tc, screen = S.row_text(row) }
+    return {
+      gap = n - S.rest(lnum, t),
+      icon = icon,
+      icon_end = icon_end,
+      row = row,
+      col = tc,
+      screen = S.row_text(row),
+    }
   end
   -- Ждёт до 500 мс (договор К5 #2), пока замер всех строк не станет таким, как надо.
   function S.settle(rows, want_gap)

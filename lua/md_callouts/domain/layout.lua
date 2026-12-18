@@ -22,45 +22,42 @@ function M.gap(line, col)
   return { col = from, end_col = col }
 end
 
----Единственное место правила иконки (К3). `slots` — зазор после маркера и записи символа по порядку, у каждого
----ширина в ячейках в этом окне (0 — скрыт: косую прячет tree-sitter или чужая метка; таб — по столбцу окна, не
----по байтам). Иконка занимает последние `icon_cells` клеток «зазор + видимая запись» и кончается в последней
----видимой ячейке записи, левее — пробелы, следом ровно `after` клеток прежнего разделителя; текст не сдвинут.
----Иконка шире места — обрезается краем: решение по вопросу 1 research.
----Слоты по порядку: сначала зазор (`layout.gap`), затем записи символа (`Symbol:units`), у каждого `cells`.
+---Единственное место правила иконки (К3). `slots` — зазор после маркера, затем знаки записи символа по порядку
+---(`Symbol:chars`), у каждого ширина в ячейках в этом окне (0 — скрыт: косую прячет tree-sitter или чужая метка;
+---таб — по столбцу окна, не по байтам).
+---Иконка кончается в первой видимой ячейке записи, какой бы длины ни был символ: столбец иконок у выносок один.
+---Иконка шириной 2 занимает и последнюю ячейку зазора; левее иконки — пробелы. У знака шириной 2 иконка
+---кончается в его первой ячейке, вторая — пробел. Иконка шире места — обрезается краем: решение по вопросу 1
+---research.
+---Остаток записи — знаки после первого видимого. Окно скрывает знаки строки без следа (`hides`) — остаток скрыт,
+---за иконкой сразу прежний разделитель; иначе остаток закрыт пробелами, и текст на месте.
 ---@param slots {col:integer, end_col:integer, cells:integer}[]
 ---@param icon string
 ---@param icon_cells integer  ширина иконки в ячейках (1 или 2), считает окно
----@param after integer
+---@param hides boolean  скрывает ли окно знаки этой строки без следа, отвечает порт окна
 ---@return md_callouts.Cover[]
 ---@hsl pure
-function M.icon(slots, icon, icon_cells, after)
-  local total, first_vis, last_vis = 0, nil, nil
-  for i, s in ipairs(slots) do
-    if s.cells > 0 then
-      first_vis = first_vis or i
-      last_vis = i
-      total = total + s.cells
-    end
+function M.icon(slots, icon, icon_cells, hides)
+  local gap, at = slots[1], 2
+  while slots[at] and slots[at].cells == 0 do
+    at = at + 1
   end
-  if not first_vis then
+  local first = slots[at]
+  if not first then
     return {}
   end
-  local icon_start = math.max(0, total - (after - 1) - icon_cells)
   local covers = {}
-  local at = 0
-  for i = first_vis, last_vis do
+  local left = math.max(0, gap.cells + 1 - icon_cells)
+  local text = icon .. string.rep(" ", first.cells - 1)
+  if left < gap.cells then
+    covers[1] = Cover.new(gap.col, first.end_col, string.rep(" ", left) .. text)
+  else
+    covers[1] = Cover.new(gap.col, gap.end_col, string.rep(" ", left))
+    covers[2] = Cover.new(first.col, first.end_col, text)
+  end
+  for i = at + 1, #slots do
     local s = slots[i]
-    if s.cells > 0 then
-      if at + s.cells <= icon_start then
-        covers[#covers + 1] = Cover.new(s.col, s.end_col, string.rep(" ", s.cells), false)
-      else
-        local text = string.rep(" ", icon_start - at) .. icon .. string.rep(" ", after - 1)
-        covers[#covers + 1] = Cover.new(s.col, slots[last_vis].end_col, text, true)
-        break
-      end
-      at = at + s.cells
-    end
+    covers[#covers + 1] = Cover.new(s.col, s.end_col, not hides and string.rep(" ", s.cells) or nil)
   end
   return covers
 end
