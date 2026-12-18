@@ -56,8 +56,19 @@ T["метки: цвет и якорь в своём namespace, чужие мет
     { 1, 0, 5, "MdCalloutAsk", 90, false },
     { 1, 2, 3, vim.NIL, vim.NIL, false },
   })
-  eq(res.anchors, { { { col = 2, end_col = 3 } }, {} })
+  eq(res.anchors, { { { col = 2, end_col = 3, marker = 0 } }, {} })
   eq({ res.after_replace, res.after_clear, res.others }, { 2, 0, 1 })
+end
+
+T["метки: строка разорвана между маркером и символом, пересчёта ещё не было — marker у самого якоря"] = function()
+  lines({ "- ! a" })
+  local res = child.lua(PAINT .. [[
+    local marks = require("md_callouts.infrastructure.marks").new()
+    marks.replace(0, 0, 1, { [0] = paint("MdCalloutBang", "- ! a", 2, 3) })
+    vim.api.nvim_buf_set_text(0, 0, 1, 0, 1, { "", "" })
+    return { marks.anchors(0, 0), marks.anchors(0, 1) }
+  ]])
+  eq(res, { {}, { { col = 1, end_col = 2, marker = 1 } } })
 end
 
 T["метки: replace до конца буфера чистит и метки ниже последней строки"] = function()

@@ -27,14 +27,21 @@ local function setup(lines)
   return { buffer = buffer, marks = marks, canvas = memory.canvas() }
 end
 
-local function draw(p, win, widths, icon_cells, row)
+local function draw(p, win, widths, icon_cells, row, icon)
   local ports = {
     buffer = p.buffer,
     marks = p.marks,
     canvas = p.canvas,
     view = memory.view(widths, icon_cells, win == WIN_HIDDEN),
   }
-  require("md_callouts.application.draw_line").run(ports, doubles.kinds(KINDS), win, BUF, row)
+  require("md_callouts.application.draw_line").run(
+    ports,
+    doubles.kinds(KINDS),
+    win,
+    BUF,
+    row,
+    icon ~= false
+  )
 end
 
 T["два окна одного буфера рисуют каждое по своим ширинам, якоря общие"] = function()
@@ -64,7 +71,14 @@ T["строка без якоря и якорь, чей символ уже не
   draw(p, WIN_HIDDEN, {}, 1, 1)
   p.buffer.set({ "- x a", "текст" })
   draw(p, WIN_HIDDEN, {}, 1, 0)
+  eq({ p.canvas.drawn, p.canvas.colored }, { {}, {} })
+end
+
+T["цвет от маркера до конца записи символа рисуется и когда иконка снята"] = function()
+  local p = setup({ "- + text" })
+  draw(p, WIN_HIDDEN, {}, 1, 0, false)
   eq(p.canvas.drawn, {})
+  eq(p.canvas.colored, { { row = 0, col = 0, end_col = 3, group = "MdCalloutPlus" } })
 end
 
 return T

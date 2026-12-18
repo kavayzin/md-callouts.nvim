@@ -1,4 +1,4 @@
--- Сценарий «нарисовать иконки строки в окне». Каркас #2.
+-- Сценарий «нарисовать выноски строки в окне»: цвет маркера и символа, иконка. Каркас #2.
 local Symbol = require("md_callouts.domain.symbol")
 local layout = require("md_callouts.domain.layout")
 
@@ -34,18 +34,24 @@ end
 ---`ViewPort.cells`; скрыть ли остаток записи — `ViewPort.hides`; вторую клетку после иконки при `icon_space` ставит
 ---адаптер меток (`Painting.after`, П-5). Ни снимка, ни своего кэша иконок: что нарисовано, определяют якоря
 ---и окно сейчас (два окна одного буфера рисуют каждое по себе).
+---Цвет от маркера до конца записи символа — поверх tree-sitter (решение владельца 18.12.2026), рисуется всегда, и
+---когда иконка снята; цвет текста за символом — постоянная метка ниже tree-sitter (К4).
 ---@param ports {buffer:md_callouts.BufferPort, marks:md_callouts.MarkPort, view:md_callouts.ViewPort, canvas:md_callouts.CanvasPort}
 ---@param kinds md_callouts.Kinds
 ---@param win integer
 ---@param buf integer
 ---@param row integer
+---@param icon boolean  рисовать ли иконку; нет — видна запись символа (`Reveal:shown`)
 ---@hsl command
-function M.run(ports, kinds, win, buf, row)
+function M.run(ports, kinds, win, buf, row, icon)
   local line = ports.buffer.line_at(buf, row)
   for _, anchor in ipairs(ports.marks.anchors(buf, row)) do
     local symbol = Symbol.read(line, anchor.col)
     local kind = symbol and kinds:get(symbol.text)
     if kind then
+      ports.canvas.color(buf, row, anchor.marker, symbol.end_col, kind.group)
+    end
+    if kind and icon then
       local covers = layout.icon(
         H.slots(ports.view, win, row, line, symbol),
         kind.icon,

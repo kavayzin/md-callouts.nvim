@@ -170,13 +170,14 @@ local function run(case, icon, lines)
     for k, v in pairs(case.o or {}) do vim.o[k] = v end
     local cur = case.current or 1
     api.nvim_set_current_win(wins[cur])
-    -- группы видов — каждая своим цветом, отличным от любой подсветки markdown
+    -- группы видов — каждая своим цветом, отличным от любой подсветки markdown; cterm — тоже: иначе под
+    -- цветом вида в атрибутах ячейки остаётся cterm группы tree-sitter
     local probe = require("exam.probe")
     for _, k in pairs(probe.KINDS) do
       api.nvim_set_hl(0, "MdCallout" .. k.name, { fg = 0x0f0f0f, bg = case.bg })
     end
     for sym, fg in pairs(case.fg) do
-      api.nvim_set_hl(0, "MdCallout" .. probe.KINDS[sym].name, { fg = fg, bg = case.bg })
+      api.nvim_set_hl(0, "MdCallout" .. probe.KINDS[sym].name, { fg = fg, bg = case.bg, ctermfg = 1, ctermbg = 2 })
     end
     local function place()
       for i, sp in ipairs(specs) do
@@ -638,10 +639,9 @@ T["выноска в цвете вида от маркера до последн
   -- иконка — виртуальный текст (сверяется в матрице выше), здесь — ячейки текста буфера
   local color = a[1][5]
   eq(color ~= b[1][5], true)
-  -- строка 1: «- ✓ купить молоко»: маркер с пробелом (у tree-sitter это узел @markup.list, его
-  -- приоритет выше — цвет вида под ним) перекрашен; с 4-й ячейки до 17-й — ровно цвет вида
-  eq({ a[1][1] ~= b[1][1], a[1][2] ~= b[1][2] }, { true, true })
-  for c = 4, 17 do
+  -- строка 1: «- ✓ купить молоко»: маркер (у tree-sitter это узел @markup.list) и с 4-й ячейки до 17-й —
+  -- ровно цвет вида; 2-я и 3-я — виртуальный текст
+  for _, c in ipairs({ 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 }) do
     eq({ row = 1, col = c, attr = a[1][c] }, { row = 1, col = c, attr = color })
   end
   eq(vim.list_slice(a[1], 18, 40), vim.list_slice(b[1], 18, 40))
@@ -649,7 +649,7 @@ T["выноска в цвете вида от маркера до последн
   eq(a[2], b[2])
   -- строка 3 в цитате: «> » прежние, «- & в цитате» (3..14) — цветом вида
   eq(vim.list_slice(a[3], 1, 2), vim.list_slice(b[3], 1, 2))
-  eq({ a[3][3] ~= b[3][3], a[3][4] ~= b[3][4] }, { true, true })
+  eq({ row = 3, marker = a[3][3] }, { row = 3, marker = res.kind_attr["&"] })
   for c = 6, 14 do
     eq({ row = 3, col = c, attr = a[3][c] }, { row = 3, col = c, attr = a[3][6] })
   end
@@ -660,6 +660,96 @@ T["выноска в цвете вида от маркера до последн
     eq({ row = 4, col = c, attr = a[4][c] }, { row = 4, col = c, attr = a[4][3] })
   end
   eq(vim.list_slice(a[4], 16, 40), vim.list_slice(b[4], 16, 40))
+end
+
+-- От маркера до конца записи символа цвет вида — поверх tree-sitter (решение владельца 18.12.2026): маркер
+-- (@markup.list) и запись с косой (@string.escape) — в цвете вида в обычном режиме, на строке курсора и во
+-- вставке. Текст за символом — по прежнему правилу: жирный сохраняет свой цвет. Отступ, `>` цитаты, обычный
+-- пункт и строка продолжения — как без нас. Группы tree-sitter заданы тестом.
+T["маркер и запись символа — в цвете вида поверх tree-sitter: обычный режим, строка курсора, вставка"] = function()
+  local lines = {
+    "- ! **bold** a",
+    "1. \\+ plus",
+    "> * -> next",
+    "  2) \\-\\> esc",
+    "+ ? ask",
+    "  **lazy**",
+    "- plain \\+",
+    "",
+    "x",
+  }
+  -- строка → { байты от маркера до конца записи (с 1, включая), знаков в маркере }
+  local heads = { { 1, 3, 1 }, { 1, 5, 2 }, { 3, 6, 1 }, { 3, 9, 2 }, { 1, 3, 1 } }
+  child.boot(12, 40)
+  child.lua(GRAB .. [[
+    _G.grid, _G.refs = grid, refs
+    vim.api.nvim_set_hl(0, "@markup.list", { fg = 0xff966c })
+    vim.api.nvim_set_hl(0, "@string.escape", { fg = 0xaa00aa })
+    vim.api.nvim_set_hl(0, "@punctuation.special", { fg = 0x00aaaa })
+    vim.api.nvim_set_hl(0, "@markup.strong", { fg = 0x0000aa, bold = true })
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, ...)
+    vim.bo.filetype = "markdown"
+    vim.treesitter.start(0, "markdown")
+    vim.treesitter.get_parser(0):parse(true)
+  ]], { lines })
+  child.api.nvim_win_set_cursor(0, { 9, 0 })
+  local before = child.lua("return grid()")
+  child.lua([[
+    local kind = { name = "Bang", icon = "B" }
+    local ask = { name = "Ask", icon = "A" }
+    require("md_callouts").setup({ kinds = { ["!"] = kind, ["+"] = kind, ["->"] = kind, ["?"] = ask } })
+    vim.api.nvim_set_hl(0, "MdCalloutBang", { fg = 0x123456, ctermfg = 1 })
+    vim.api.nvim_set_hl(0, "MdCalloutAsk", { fg = 0x654321, ctermfg = 2 })
+  ]])
+  local ref = child.lua([[
+    return refs({
+      { { "MdCalloutBang", 50 } },
+      { { "MdCalloutAsk", 50 } },
+      { { "MdCalloutBang", 50 }, { "@markup.strong", 100 } },
+      { { "MdCalloutAsk", 50 }, { "@markup.strong", 100 } },
+    }, "text")
+  ]])
+  -- shown(l) — видна ли запись символа; у прочих выносок под иконкой виртуальный текст (матрица выше)
+  local function check_heads(what, shown)
+    local got = child.lua("return grid()")
+    for l, head in ipairs(heads) do
+      local from, to, marker = unpack(head)
+      local want = l == 5 and ref[2] or ref[1]
+      local stop = shown(l) and to or from + marker - 1
+      local cells, kind = {}, {}
+      for c = from, stop do
+        cells[#cells + 1], kind[#kind + 1] = got.attr[l][c], want
+      end
+      eq(
+        { at = what, line = lines[l], cells = cells },
+        { at = what, line = lines[l], cells = kind }
+      )
+      eq(
+        { at = what, line = lines[l], prefix = vim.list_slice(got.attr[l], 1, from - 1) },
+        { at = what, line = lines[l], prefix = vim.list_slice(before.attr[l], 1, from - 1) }
+      )
+    end
+    eq({ at = what, bold = got.attr[1][7], lazy = got.attr[6][5] }, {
+      at = what,
+      bold = ref[3],
+      lazy = ref[4],
+    })
+    eq({ at = what, plain = got.attr[7] }, { at = what, plain = before.attr[7] })
+  end
+  check_heads("обычный режим", function()
+    return false
+  end)
+  for l = 1, 5 do
+    child.type_keys(l .. "G")
+    check_heads("курсор в строке " .. l, function(row)
+      return row == l
+    end)
+  end
+  child.type_keys("9G", "i")
+  check_heads("вставка", function()
+    return true
+  end)
+  child.type_keys("<Esc>")
 end
 
 -- Встроенная разметка внутри выноски (код, жирный, ссылка) сохраняет цвета tree-sitter, цвет вида

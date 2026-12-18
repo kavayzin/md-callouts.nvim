@@ -50,7 +50,10 @@ function M.marks()
   end
   function twin.anchors(buf, row)
     local mark = stored[buf] and stored[buf][row]
-    return mark and mark.anchor and { vim.deepcopy(mark.anchor) } or {}
+    return mark
+        and mark.anchor
+        and { { col = mark.anchor.col, end_col = mark.anchor.end_col, marker = mark.color.col } }
+      or {}
   end
   function twin.dump(buf)
     return vim.deepcopy(stored[buf] or {})
@@ -82,11 +85,14 @@ function M.view(widths, icon_cells, hides)
   return twin
 end
 
----Двойник порта холста: запоминает покрытия в порядке рисования.
+---Двойник порта холста: запоминает отрезки цвета и покрытия в порядке рисования.
 ---@return md_callouts.CanvasPort twin
 ---@hsl command
 function M.canvas()
-  local twin = { drawn = {} }
+  local twin = { drawn = {}, colored = {} }
+  function twin.color(_, row, col, end_col, group)
+    twin.colored[#twin.colored + 1] = { row = row, col = col, end_col = end_col, group = group }
+  end
   function twin.cover(win, buf, row, cover, group)
     twin.drawn[#twin.drawn + 1] = { win = win, buf = buf, row = row, cover = cover, group = group }
   end

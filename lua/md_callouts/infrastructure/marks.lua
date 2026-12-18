@@ -3,7 +3,8 @@
 local Painting = require("md_callouts.domain.painting")
 local namespace = require("md_callouts.infrastructure.namespace")
 
--- Приоритет метки цвета ниже tree-sitter (100): встроенная разметка сохраняет свои цвета (К4).
+-- Приоритет метки цвета ниже tree-sitter (100): встроенная разметка текста сохраняет свои цвета (К4). Цвет маркера
+-- и символа поверх tree-sitter кладёт холст в кадре.
 local COLOR_PRIORITY = 90
 
 local M = {}
@@ -59,7 +60,7 @@ function M.new(icon_space)
       vim.api.nvim_buf_clear_namespace(buf, namespace.id(), 0, -1)
     end,
     anchors = function(buf, row)
-      local out, spaced = {}, {}
+      local out, spaced, marker = {}, {}, nil
       for _, mark in
         ipairs(
           vim.api.nvim_buf_get_extmarks(
@@ -72,9 +73,11 @@ function M.new(icon_space)
         )
       do
         local details = mark[4]
-        if not details.hl_group and details.end_col and details.end_col > mark[3] then
-          out[#out + 1] = { col = mark[3], end_col = details.end_col }
-        elseif not details.hl_group then
+        if details.hl_group then
+          marker = mark[3]
+        elseif details.end_col and details.end_col > mark[3] then
+          out[#out + 1] = { col = mark[3], end_col = details.end_col, marker = marker or mark[3] }
+        else
           spaced[mark[3]] = true
         end
       end

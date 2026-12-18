@@ -244,52 +244,7 @@ T["стенд друга: маркер, клетка, иконка, клетка
   end
 end
 
--- Картинка-эталон владельца (18.12.2026): его документ и настройка, conceallevel 2, render-markdown, курсор на
--- пустой строке. У всех строк — маркер, клетка, иконка, клетка, текст: столбец иконок один и столбец текста
--- один. В режиме вставки — исходные записи (косая скрыта окном).
-T["эталон владельца: !!, \\+, \\-, -> — иконки в одном столбце и текст в одном столбце; во вставке — записи"] = function()
-  child.boot(12, 60)
-  child.lua(BOOT, {
-    true,
-    KINDS,
-    { "", "- !! one", "- \\+ two", "- \\- three", "- -> four" },
-    2,
-  })
-  child.api.nvim_win_set_cursor(0, { 1, 0 })
-  -- строки выносок: ячейка маркера и всё после него
-  local function rows()
-    local snap = settled()
-    local out = {}
-    for i = 2, 5 do
-      local row = snap.text[snap.rows[i]]
-      local m = marker_of(row)
-      out[#out + 1] = { m, (table.concat(row, "", m + 1):gsub("%s+$", "")) }
-    end
-    return out, snap
-  end
-  local got, snap = rows()
-  eq({ render_markdown = snap.count.rm > 0 }, { render_markdown = true })
-  local m = got[1][1]
-  eq(got, {
-    { m, " " .. KINDS["!!"].icon .. " one" },
-    { m, " " .. KINDS["+"].icon .. " two" },
-    { m, " " .. KINDS["-"].icon .. " three" },
-    { m, " " .. KINDS["->"].icon .. " four" },
-  })
-  child.type_keys("i")
-  got = rows()
-  eq(got, { { m, " !! one" }, { m, " + two" }, { m, " - three" }, { m, " -> four" } })
-  eq(child.wo.conceallevel, 2)
-  child.type_keys("<Esc>")
-end
-
--- Находки Э-1 и Э-7: атрибуты ячеек сверяются в одном процессе (id screenattr разных процессов не
--- сравнимы): стенд друга без нас — контроль, затем setup в том же процессе (ленивая загрузка: буфер
--- открыт, К1 раскрашивает его к возврату). Цвета видов друга — каждый свой (как у его темы).
--- Иконка — ячейка виртуального текста с группой своего вида; строки, которые не выноски, — те же
--- атрибуты, что в контроле; в строке выноски маркер соседа (`●`) и всё правее текста (сдвинутое влево на
--- остаток записи) — тоже;
--- чужие группы подсветки — те же.
+-- Снимок атрибутов экрана, чужих групп и эталон: ячейка виртуального текста с одной группой вида.
 local ATTRS = [[
   local kinds = ...
   vim.cmd("redraw!")
@@ -330,6 +285,72 @@ local ATTRS = [[
   return { text = text, attr = attr, rows = rows, hl = vim.fn.sha256(table.concat(hl, "\n")), ref = ref }
 ]]
 
+-- Цвета видов друга — каждый свой; cterm — чтобы в атрибутах ячейки не осталось cterm группы темы под ним.
+local COLORS = [[
+  local kinds = ...
+  local i = 0
+  for _, k in pairs(kinds) do
+    i = i + 1
+    vim.api.nvim_set_hl(0, "MdCallout" .. k.name,
+      { fg = 0x102030 + i * 0x0b0a09, bg = 0xfedcba, ctermfg = i, ctermbg = 0 })
+  end
+]]
+
+-- Картинка-эталон владельца (18.12.2026): его документ и настройка, conceallevel 2, render-markdown, курсор на
+-- пустой строке. У всех строк — маркер, клетка, иконка, клетка, текст: столбец иконок один и столбец текста
+-- один. В режиме вставки — исходные записи (косая скрыта окном), маркер и запись — в цвете вида (решение
+-- владельца 18.12.2026).
+T["эталон владельца: !!, \\+, \\-, -> — иконки в одном столбце и текст в одном столбце; во вставке — записи"] = function()
+  child.boot(12, 60)
+  child.lua(BOOT, {
+    true,
+    KINDS,
+    { "", "- !! one", "- \\+ two", "- \\- three", "- -> four" },
+    2,
+  })
+  child.api.nvim_win_set_cursor(0, { 1, 0 })
+  -- строки выносок: ячейка маркера и всё после него
+  local function rows()
+    local snap = settled()
+    local out = {}
+    for i = 2, 5 do
+      local row = snap.text[snap.rows[i]]
+      local m = marker_of(row)
+      out[#out + 1] = { m, (table.concat(row, "", m + 1):gsub("%s+$", "")) }
+    end
+    return out, snap
+  end
+  local got, snap = rows()
+  eq({ render_markdown = snap.count.rm > 0 }, { render_markdown = true })
+  local m = got[1][1]
+  eq(got, {
+    { m, " " .. KINDS["!!"].icon .. " one" },
+    { m, " " .. KINDS["+"].icon .. " two" },
+    { m, " " .. KINDS["-"].icon .. " three" },
+    { m, " " .. KINDS["->"].icon .. " four" },
+  })
+  child.lua(COLORS, { KINDS })
+  child.type_keys("i")
+  got, snap = rows()
+  eq(got, { { m, " !! one" }, { m, " + two" }, { m, " - three" }, { m, " -> four" } })
+  eq(child.wo.conceallevel, 2)
+  local a = child.lua(ATTRS, { KINDS })
+  for i, sym in ipairs({ "!!", "+", "-", "->" }) do
+    local attr = a.attr[snap.rows[i + 1]]
+    local head = { attr[m], attr[m + 1], attr[m + 2], attr[m + 1 + #sym] }
+    local kind = a.ref[sym]
+    eq({ symbol = sym, head = head }, { symbol = sym, head = { kind, kind, kind, kind } })
+  end
+  child.type_keys("<Esc>")
+end
+
+-- Находки Э-1 и Э-7: атрибуты ячеек сверяются в одном процессе (id screenattr разных процессов не
+-- сравнимы): стенд друга без нас — контроль, затем setup в том же процессе (ленивая загрузка: буфер
+-- открыт, К1 раскрашивает его к возврату). Цвета видов друга — каждый свой (как у его темы).
+-- Иконка — ячейка виртуального текста с группой своего вида; строки, которые не выноски, — те же
+-- атрибуты, что в контроле; в строке выноски маркер соседа (`●`) и всё правее текста (сдвинутое влево на
+-- остаток записи) — тоже;
+-- чужие группы подсветки — те же.
 T["стенд друга в одном процессе: иконка — цвет своего вида, чужие цвета — как без нас"] = function()
   child.boot(20, 60)
   child.lua(BOOT, {
@@ -340,17 +361,7 @@ T["стенд друга в одном процессе: иконка — цве
     end, LINES),
     3,
   })
-  child.lua(
-    [[
-    local kinds = ...
-    local i = 0
-    for _, k in pairs(kinds) do
-      i = i + 1
-      vim.api.nvim_set_hl(0, "MdCallout" .. k.name, { fg = 0x102030 + i * 0x0b0a09, bg = 0xfedcba })
-    end
-  ]],
-    { KINDS }
-  )
+  child.lua(COLORS, { KINDS })
   settled()
   local control = child.lua(ATTRS, { KINDS })
   child.lua("require('md_callouts').setup({ kinds = ... })", { KINDS })

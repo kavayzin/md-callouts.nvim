@@ -40,6 +40,8 @@ lazy.nvim (в LazyVim — файл `lua/plugins/md-callouts.lua`). Плагин 
 на строке курсора и в выделении, где `concealcursor` снимает скрытие, он закрыт пробелами — до текста клеток больше на
 остаток. Саму `conceallevel` плагин не меняет.
 
+Маркер и символ всегда в цвете вида; в тексте за ними код, жирный и ссылки сохраняют цвета темы.
+
 ```lua
 require("md_callouts").setup({
   kinds = {
@@ -98,6 +100,7 @@ require("md_callouts").setup({
 | Пробелы в HTML-теге (виды 1, 6, 7) — как у commonmark.js: пробел, таб, `\v`, `\f`, пробелы Юникода; `\r` — обычный знак | `domain/html.lua` (`spaces`) |
 | Форма состояния автомата: контейнеры и лист; неизменное состояние переиспользуется | `domain/state.lua`, `domain/container.lua`, `domain/leaf.lua` |
 | Цвет — от маркера до конца строки, продолжение — от текста; приоритет ниже tree-sitter | `domain/painting.lua` (поле `color`), считает `scan.line`; приоритет — `infrastructure/marks.lua` |
+| Маркер и запись символа — в цвете вида поверх tree-sitter, и когда иконка снята | `application/draw_line.lua` (`draw_line.run`); приоритет — `infrastructure/canvas.lua` (`color`) |
 | Закон префикса: состояние строки r зависит от строк 1..r; пересчёт до схождения; ответ — строки, метки которых переставить (правка в конце текста даёт пустой отрезок «до конца буфера») | `domain/state.lua` (`State:equals`), `domain/snapshot.lua` (`Snapshot:rescan`) |
 | Правки за такт сливаются в одну покрывающую | `domain/edit.lua` (`Edit:merge`), `infrastructure/watch.lua` |
 | Иконка кончается в первой видимой ячейке записи символа — столбец иконок один; остаток записи скрыт, если окно скрывает знаки строки без следа (`conceallevel` 2 и 3), иначе закрыт пробелами и текст не сдвинут; зазор — слот домена | `domain/layout.lua` (`layout.icon`, `layout.gap`); «умеет ли окно скрыть» — `application/port/view.lua` (`hides`), `infrastructure/view.lua`; скрытие — `infrastructure/canvas.lua` |
